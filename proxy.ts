@@ -1,5 +1,5 @@
 import NextAuth from "next-auth";
-import { NextResponse, type NextFetchEvent, type NextMiddleware, type NextRequest } from "next/server";
+import { NextResponse, type NextFetchEvent, type NextProxy, type NextRequest } from "next/server";
 import { authConfig } from "@/lib/auth/auth.config";
 import { canAccessPath } from "@/lib/rbac/permissions";
 
@@ -32,11 +32,11 @@ const guarded = auth((req) => {
   }
 
   return NextResponse.next();
-}) as unknown as NextMiddleware;
+}) as unknown as NextProxy;
 
-export default function middleware(request: NextRequest, event: NextFetchEvent) {
+export default function proxy(request: NextRequest, event: NextFetchEvent) {
   // Auth.js reads the JWT while handling these routes and attaches a fresh
-  // session cookie to the middleware response. On sign-out that cookie is
+  // session cookie to the proxy response. On sign-out that cookie is
   // written after the expired cookie, so the browser stays signed in.
   if (request.nextUrl.pathname.startsWith("/api/auth")) {
     return NextResponse.next();

@@ -2,7 +2,7 @@ import type { NextAuthConfig } from "next-auth";
 
 /**
  * Edge-safe Auth.js config (no Mongoose/bcrypt).
- * Used by middleware; providers are added in auth.ts for Node route handlers.
+ * Used by proxy; providers are added in auth.ts for Node route handlers.
  */
 export const authConfig = {
   trustHost: true,
