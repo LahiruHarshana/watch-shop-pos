@@ -24,6 +24,9 @@ export type DashboardHomeProps = {
   firstName: string;
   todayCents: number;
   repairCents: number;
+  grossProfitTodayCents: number;
+  netProfitTodayCents: number;
+  retailMissingCostTodayCents?: number;
   weekTotalCents: number;
   buckets: { label: string; cents: number; key: string; isToday: boolean }[];
   maxCents: number;
@@ -89,6 +92,9 @@ export function DashboardHome({
   firstName,
   todayCents,
   repairCents,
+  grossProfitTodayCents,
+  netProfitTodayCents,
+  retailMissingCostTodayCents = 0,
   weekTotalCents,
   buckets,
   maxCents,
@@ -127,7 +133,10 @@ export function DashboardHome({
               <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-white/45">Today</p>
               <p className="font-display metric mt-1 text-4xl text-[#f6f1ea] sm:text-5xl">{formatLkr(todayCents + repairCents)}</p>
               <p className="mt-1 text-xs text-white/50">
-                Retail and repairs · net {formatLkr(todayCents + repairCents - expenseToday.totalCents)}
+                Retail and repairs · net profit {formatLkr(netProfitTodayCents)}
+                {retailMissingCostTodayCents > 0
+                  ? ` (${formatLkr(retailMissingCostTodayCents)} retail excluded — missing cost)`
+                  : ""}
               </p>
             </div>
             <Link href="/checkout" className="inline-flex h-11 items-center rounded-2xl bg-[#f6f1ea] px-4 text-sm font-medium text-[#141218] hover:bg-white">
@@ -145,10 +154,14 @@ export function DashboardHome({
             <dd className="metric mt-1 text-lg text-[#f6f1ea]">{formatLkr(repairCents)}</dd>
           </div>
           <div className="bg-white/5 px-4 py-3">
+            <dt className="text-[11px] uppercase tracking-[0.14em] text-white/45">Gross profit</dt>
+            <dd className="metric mt-1 text-lg text-[#f6f1ea]">{formatLkr(grossProfitTodayCents)}</dd>
+          </div>
+          <div className="bg-white/5 px-4 py-3">
             <dt className="text-[11px] uppercase tracking-[0.14em] text-white/45">Expenses</dt>
             <dd className="metric mt-1 text-lg text-[#f6f1ea]">{formatLkr(expenseToday.totalCents)}</dd>
           </div>
-          <div className="bg-white/5 px-4 py-3">
+          <div className="bg-white/5 px-4 py-3 sm:col-span-2">
             <dt className="text-[11px] uppercase tracking-[0.14em] text-white/45">Open jobs</dt>
             <dd className="metric mt-1 text-lg text-[#f6f1ea]">
               {openJobCount}
@@ -222,7 +235,7 @@ export function DashboardHome({
           icon={BarChart3}
           title="My activity"
           subtitle={`${formatLkr(weekTotalCents)} this week`}
-          href="/reports/daily"
+          href="/reports"
         />
         <div className="pos-surface relative overflow-hidden p-5 md:p-6">
           <div

@@ -4,6 +4,7 @@ import { requireRole } from "@/lib/api/auth-guard";
 import { jsonError, jsonOk } from "@/lib/api/response";
 import { Category } from "@/models/Category";
 import { categoryNameError, categorySlugError, normalizeCategoryName, sortOrderError } from "@/lib/categories/validate";
+import { markupBpsFromApiBody } from "@/lib/products/markup";
 
 async function parentCreatesCycle(id: string, parentId: string | null): Promise<boolean> {
   let current = parentId;
@@ -53,6 +54,15 @@ export async function PATCH(
       return jsonError("VALIDATION", "A category cannot be its own parent", 400);
     }
     category.parentId = parentId ? new mongoose.Types.ObjectId(parentId) : null;
+  }
+  if ("defaultMarkupBps" in body || "defaultMarkupPercent" in body) {
+    const markupField = markupBpsFromApiBody(body.defaultMarkupBps ?? body.defaultMarkupPercent);
+    if (markupField.error) return jsonError("VALIDATION", markupField.error, 400);
+    if (markupField.bps == null) {
+      category.set("defaultMarkupBps", undefined);
+    } else {
+      category.defaultMarkupBps = markupField.bps;
+    }
   }
   await category.save();
   return jsonOk(category);

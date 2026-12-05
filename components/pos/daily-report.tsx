@@ -30,6 +30,10 @@ type Report = {
   expenseCents?: number;
   expenseCount?: number;
   expenseCategories?: { name: string; amountCents: number; count: number }[];
+  cogsCents?: number;
+  grossProfitCents?: number;
+  retailMissingCostCents?: number;
+  linesMissingCost?: number;
   netCents?: number;
 };
 
@@ -118,6 +122,9 @@ export function DailyReport({ initialDate }: { initialDate: string }) {
           <a className="inline-flex h-10 items-center rounded-xl border bg-white px-3 text-sm font-medium" href={`/api/reports/daily/export.pdf?date=${date}`}>
             PDF
           </a>
+          <a className="inline-flex h-10 items-center rounded-xl border bg-white px-3 text-sm font-medium" href={`/reports/purchases?date=${date}`}>
+            Purchases
+          </a>
         </div>
       </motion.header>
 
@@ -169,7 +176,7 @@ export function DailyReport({ initialDate }: { initialDate: string }) {
             </div>
           </motion.div>
 
-          <div className="grid gap-4 lg:grid-cols-4">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <MetricCard
               title="Retail"
               value={formatLkr(report.retailCents)}
@@ -191,27 +198,55 @@ export function DailyReport({ initialDate }: { initialDate: string }) {
               instant={instant}
             />
             <MetricCard
+              title="Cost of goods"
+              value={formatLkr(report.cogsCents ?? 0)}
+              sub="Frozen unit cost on sold lines"
+              icon={Wallet}
+              accent="from-slate-500/10 to-slate-400/5"
+              iconClass="text-slate-600"
+              index={2}
+              instant={instant}
+            />
+            <MetricCard
+              title="Gross profit"
+              value={formatLkr(report.grossProfitCents ?? report.retailCents)}
+              sub="Retail minus cost of goods"
+              icon={TrendingUp}
+              accent="from-teal-500/15 to-emerald-500/10"
+              iconClass="text-emerald-600"
+              index={3}
+              instant={instant}
+            />
+            <MetricCard
               title="Expenses"
               value={formatLkr(report.expenseCents ?? 0)}
               sub={`${report.expenseCount ?? 0} ${(report.expenseCount ?? 0) === 1 ? "entry" : "entries"}`}
               icon={Wallet}
               accent="from-amber-500/15 to-orange-500/10"
               iconClass="text-amber-700"
-              index={2}
+              index={4}
               instant={instant}
             />
             <MetricCard
-              title="Net"
-              value={formatLkr(report.netCents ?? report.totalCents)}
-              sub="Revenue minus expenses"
+              title="Net profit"
+              value={formatLkr(report.netCents ?? 0)}
+              sub="Gross profit + repairs − expenses"
               icon={TrendingUp}
               accent="from-primary/20 via-violet-500/10 to-transparent"
               iconClass="text-primary"
               highlight
-              index={3}
+              index={5}
               instant={instant}
             />
           </div>
+
+          {(report.linesMissingCost ?? 0) > 0 ? (
+            <p className="text-sm text-amber-800">
+              {report.linesMissingCost} sale {report.linesMissingCost === 1 ? "line" : "lines"} (
+              {formatLkr(report.retailMissingCostCents ?? 0)} retail) had no unit cost — excluded from
+              gross profit until cost is set on those products.
+            </p>
+          ) : null}
 
           {(report.expenseCategories?.length ?? 0) > 0 && (
             <section className="pos-surface p-5">

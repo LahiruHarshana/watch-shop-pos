@@ -18,6 +18,8 @@ const LineItemSchema = new Schema(
     unitPriceCents: { type: Number, required: true },
     lineDiscount: LineDiscountSchema,
     lineTotalCents: { type: Number, required: true },
+    unitCostCents: { type: Number, min: 0 },
+    costUnknown: { type: Boolean, default: false },
   },
   { _id: false },
 );
@@ -48,7 +50,12 @@ const SaleSchema = new Schema(
     subtotalCents: { type: Number, required: true },
     discountTotalCents: { type: Number, default: 0 },
     totalCents: { type: Number, required: true },
+    paidCents: { type: Number, min: 0 },
+    creditCents: { type: Number, default: 0, min: 0 },
+    paymentStatus: { type: String, enum: ["paid", "partial", "credit"], default: "paid" },
+    customerId: { type: Schema.Types.ObjectId, ref: "Customer" },
     payments: { type: [PaymentSchema], required: true },
+    clientRequestId: { type: String, trim: true },
     soldBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
     discountAppliedBy: { type: Schema.Types.ObjectId, ref: "User" },
     shiftId: { type: Schema.Types.ObjectId, ref: "Shift" },
@@ -57,6 +64,8 @@ const SaleSchema = new Schema(
 );
 
 SaleSchema.index({ createdAt: -1 });
+SaleSchema.index({ customerId: 1, createdAt: -1 });
+SaleSchema.index({ clientRequestId: 1 }, { unique: true, sparse: true });
 
 export type ISale = InferSchemaType<typeof SaleSchema> & {
   _id: mongoose.Types.ObjectId;

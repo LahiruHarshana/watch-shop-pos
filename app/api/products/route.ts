@@ -6,6 +6,13 @@ import { buildProductListQuery } from "@/lib/products/product-list-query";
 import { Product } from "@/models/Product";
 import { StockAdjustment } from "@/models/StockAdjustment";
 import { withOptionalTransaction } from "@/lib/db/with-optional-transaction";
+import {
+  nextMovingAverageCostCents,
+  purchaseUnitCostCents,
+} from "@/lib/inventory/moving-average-cost";
+import { applySuggestedPriceToProduct } from "@/lib/products/apply-suggested-price";
+import { totalCostCentsError } from "@/lib/products/cost";
+import { markupBpsFromApiBody } from "@/lib/products/markup";
 import { priceCentsError } from "@/lib/products/price";
 
 export async function GET(request: Request) {
@@ -73,19 +80,64 @@ export async function POST(request: Request) {
   if (!Number.isInteger(quantity) || quantity < 0) {
     return jsonError("VALIDATION", "Opening quantity cannot be negative", 400);
   }
-  const productDoc = { ...body, sku: String(body.sku).toUpperCase(), quantity };
+  let openingTotalCostCents: number | undefined;
+  if (quantity > 0) {
+    const costError = totalCostCentsError(body.openingTotalCostCents);
+    if (costError) {
+      return jsonError(
+        "VALIDATION",
+        "Opening stock requires the total amount paid for those units.",
+        400,
+      );
+    }
+    openingTotalCostCents = body.openingTotalCostCents as number;
+  }
+  const markupField = markupBpsFromApiBody(body.markupBps ?? body.markupPercent);
+  if (markupField.error) return jsonError("VALIDATION", markupField.error, 400);
+  const costCents =
+    quantity > 0 && openingTotalCostCents != null
+      ? nextMovingAverageCostCents(0, undefined, quantity, openingTotalCostCents)
+      : undefined;
+  const priceLocked = body.priceLocked === true;
+  const productDoc: Record<string, unknown> = {
+    name: body.name,
+    sku: String(body.sku).toUpperCase(),
+    categoryId: body.categoryId,
+    priceCents: body.priceCents,
+    quantity,
+    lowStockThreshold: body.lowStockThreshold ?? 10,
+    trackInventory: body.trackInventory !== false,
+    isActive: body.isActive !== false,
+    priceLocked,
+    costCents,
+    attributes: body.attributes,
+  };
+  if (markupField.bps != null) productDoc.markupBps = markupField.bps;
+  if (costCents != null && !priceLocked) {
+    const pricingDraft = {
+      costCents,
+      markupBps: markupField.bps ?? null,
+      priceLocked: false,
+      categoryId: body.categoryId,
+      priceCents: body.priceCents as number,
+    };
+    await applySuggestedPriceToProduct(pricingDraft);
+    productDoc.priceCents = pricingDraft.priceCents;
+  }
   try {
     return await withOptionalTransaction(async (session) => {
       const created = session
         ? await Product.create([productDoc], { session })
         : await Product.create([productDoc]);
       const product = created[0];
-      if (quantity > 0) {
+      if (quantity > 0 && openingTotalCostCents != null) {
         const opening = {
           productId: product._id,
           delta: quantity,
           reason: "purchase" as const,
           note: "Opening stock",
+          totalCostCents: openingTotalCostCents,
+          unitCostCents: purchaseUnitCostCents(openingTotalCostCents, quantity),
           performedBy: user!.id,
         };
         if (session) {

@@ -6,6 +6,7 @@ import { Product } from "@/models/Product";
 import { DashboardHome } from "@/components/pos/dashboard-home";
 import type { RepairStatus } from "@/models/RepairTicket";
 import { loadExpenseWindow } from "@/lib/expenses/load";
+import { sumSalesCogs } from "@/lib/sales/cogs";
 import { addBusinessDays, businessDateKey, businessDayRange, businessTodayKey, businessWeekdayLabel } from "@/lib/time/business-day";
 
 export const instant = false;
@@ -28,11 +29,18 @@ export default async function DashboardPage() {
 
   const { start, end } = businessDayRange(todayKey);
   const openJobFilter = { status: { $ne: "delivered" as const } };
-  const [weekSales, paidToday, lowStock, expenseWindow, openJobCount, openRepairs] = await Promise.all([
+  const [weekSales, salesToday, paidToday, lowStock, expenseWindow, openJobCount, openRepairs] =
+    await Promise.all([
     Sale.find({
       status: "completed",
       createdAt: { $gte: weekStart },
     }).lean(),
+    Sale.find({
+      status: "completed",
+      createdAt: { $gte: start, $lte: end },
+    })
+      .select("lineItems")
+      .lean(),
     RepairTicket.find({
       status: "delivered",
       "payment.paidAt": { $gte: start, $lte: end },
@@ -70,12 +78,19 @@ export default async function DashboardPage() {
   const todayCents = buckets.find((b) => b.key === todayKey)?.cents ?? 0;
   const weekTotalCents = buckets.reduce((sum, b) => sum + b.cents, 0);
   const repairCents = paidToday.reduce((sum, ticket) => sum + (ticket.payment?.amountCents ?? 0), 0);
+  const todayCogs = sumSalesCogs(salesToday);
+  const grossProfitTodayCents = todayCents - todayCogs.cogsCents;
+  const netProfitTodayCents =
+    grossProfitTodayCents + repairCents - expenseWindow.today.totalCents;
 
   return (
     <DashboardHome
       firstName={firstName}
       todayCents={todayCents}
       repairCents={repairCents}
+      grossProfitTodayCents={grossProfitTodayCents}
+      netProfitTodayCents={netProfitTodayCents}
+      retailMissingCostTodayCents={todayCogs.retailMissingCostCents}
       weekTotalCents={weekTotalCents}
       maxCents={maxCents}
       buckets={buckets.map((b) => ({

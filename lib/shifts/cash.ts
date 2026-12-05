@@ -1,3 +1,4 @@
+import { CreditLedger } from "@/models/CreditLedger";
 import { Sale } from "@/models/Sale";
 import { RepairTicket } from "@/models/RepairTicket";
 import { expectedCashFromEvents } from "@/lib/shifts/expected-cash";
@@ -11,7 +12,7 @@ export async function calculateExpectedCashCents(
 ) {
   const end = closedAt ?? new Date();
   const window = { $gte: openedAt, $lte: end };
-  const [completedSales, voidedSales, repairs] = await Promise.all([
+  const [completedSales, voidedSales, repairs, creditCash] = await Promise.all([
     Sale.find({ shiftId, status: "completed", createdAt: window }).select("payments").lean(),
     Sale.find({ shiftId, status: "voided", voidedAt: window }).select("payments").lean(),
     RepairTicket.find({
@@ -20,6 +21,13 @@ export async function calculateExpectedCashCents(
       "payment.paidAt": window,
     })
       .select("payment")
+      .lean(),
+    CreditLedger.find({
+      type: "payment",
+      paymentMethod: "cash",
+      createdAt: window,
+    })
+      .select("amountCents")
       .lean(),
   ]);
 
@@ -31,5 +39,6 @@ export async function calculateExpectedCashCents(
       method: ticket.payment?.method ?? undefined,
       amountCents: ticket.payment?.amountCents ?? undefined,
     })),
+    creditCashPayments: creditCash.map((row) => ({ amountCents: row.amountCents })),
   });
 }

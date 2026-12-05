@@ -1,10 +1,5 @@
-import { connection } from "next/server";
-import { DailyReport } from "@/components/pos/daily-report";
-import { businessTodayKey } from "@/lib/time/business-day";
+import { redirect } from "next/navigation";
 
-export const instant = false;
-
-export default async function DailyReportPage() {
-  await connection();
-  return <DailyReport initialDate={businessTodayKey()} />;
+export default function LegacyDailyReportPage() {
+  redirect("/reports");
 }

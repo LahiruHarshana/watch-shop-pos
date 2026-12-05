@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   LayoutDashboard,
@@ -16,18 +16,21 @@ import {
   Settings,
   Tags,
   Users,
+  UserRound,
   LogOut,
   Menu,
   Layers,
+  Truck,
   Search,
   Bell,
-  Watch,
   PanelLeft,
 } from "lucide-react";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { HistoryNav } from "@/components/pos/history-nav";
+import { ShopBrandMark } from "@/components/pos/shop-brand-mark";
 import { ShiftBar } from "@/components/pos/shift-bar";
+import { SHOP_SETTINGS_UPDATED_EVENT } from "@/lib/settings/shop-brand-events";
 import { springSoft } from "@/lib/motion/presets";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -49,12 +52,15 @@ const groups = [
       { href: "/inventory/products", label: "Inventory", icon: Package, roles: ["admin", "cashier"] },
       { href: "/inventory/categories", label: "Categories", icon: Tags, roles: ["admin"] },
       { href: "/inventory/adjustments", label: "Stock", icon: Layers, roles: ["admin"] },
+      { href: "/inventory/receipts/new", label: "Receive stock", icon: Package, roles: ["admin"] },
+      { href: "/inventory/suppliers", label: "Suppliers", icon: Truck, roles: ["admin"] },
     ],
   },
   {
     label: "Shop",
     items: [
-      { href: "/reports/daily", label: "Reports", icon: BarChart3, roles: ["admin"] },
+      { href: "/customers", label: "Customers", icon: UserRound, roles: ["admin", "cashier"] },
+      { href: "/reports", label: "Reports", icon: BarChart3, roles: ["admin"] },
       { href: "/settings", label: "Settings", icon: Settings, roles: ["admin"] },
       { href: "/users", label: "Staff", icon: Users, roles: ["admin"] },
     ],
@@ -134,6 +140,27 @@ export function PosShell({ children }: { children: React.ReactNode }) {
   const role = session?.user?.role ?? "cashier";
   const [collapsed, setCollapsed] = useState(false);
   const [q, setQ] = useState("");
+  const [shopBrand, setShopBrand] = useState({ shopName: "LUMINA", logoUrl: "" as string | undefined });
+
+  const loadShopBrand = useCallback(async () => {
+    const res = await fetch("/api/settings");
+    const json = await res.json();
+    const data = json.data ?? {};
+    setShopBrand({
+      shopName: typeof data.shopName === "string" && data.shopName.trim() ? data.shopName.trim() : "LUMINA",
+      logoUrl: typeof data.logoUrl === "string" ? data.logoUrl : undefined,
+    });
+  }, []);
+
+  useEffect(() => {
+    void loadShopBrand();
+  }, [loadShopBrand]);
+
+  useEffect(() => {
+    const onSettingsUpdated = () => void loadShopBrand();
+    window.addEventListener(SHOP_SETTINGS_UPDATED_EVENT, onSettingsUpdated);
+    return () => window.removeEventListener(SHOP_SETTINGS_UPDATED_EVENT, onSettingsUpdated);
+  }, [loadShopBrand]);
   const name = session?.user?.name ?? "Staff";
   const initials = name
     .split(" ")
@@ -161,12 +188,19 @@ export function PosShell({ children }: { children: React.ReactNode }) {
         className="sticky top-0 hidden h-screen shrink-0 flex-col border-r border-white/8 bg-[#141218] px-3 py-4 text-[#f6f1ea] lg:flex"
       >
         <div className={cn("mb-6 flex items-center gap-2.5 px-1", collapsed && "justify-center")}>
-          <Link href="/dashboard" className="flex size-9 items-center justify-center rounded-xl bg-[#f6f1ea] text-[#141218]" title="LUMINA">
-            <Watch className="size-4" />
+          <Link
+            href="/dashboard"
+            className={cn(
+              "flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[#f6f1ea] text-[#141218]",
+              shopBrand.logoUrl && "p-0.5",
+            )}
+            title={shopBrand.shopName}
+          >
+            <ShopBrandMark logoUrl={shopBrand.logoUrl} className="size-full" iconClassName="size-4" />
           </Link>
           {!collapsed && (
-            <span>
-              <span className="block text-sm font-semibold tracking-tight">LUMINA</span>
+            <span className="min-w-0">
+              <span className="block truncate text-sm font-semibold tracking-tight">{shopBrand.shopName}</span>
               <span className="block text-[10px] tracking-[0.14em] text-white/40 uppercase">Retail & repair</span>
             </span>
           )}
@@ -216,9 +250,11 @@ export function PosShell({ children }: { children: React.ReactNode }) {
               <Menu className="size-4" />
             </SheetTrigger>
             <SheetContent side="left" className="w-72 border-white/10 bg-[#141218] text-[#f6f1ea]">
-              <div className="mb-6 flex items-center gap-2 text-sm font-semibold">
-                <Watch className="size-4" />
-                LUMINA
+              <div className="mb-6 flex items-center gap-2.5">
+                <span className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[#f6f1ea] p-0.5 text-[#141218]">
+                  <ShopBrandMark logoUrl={shopBrand.logoUrl} className="max-h-full max-w-full" iconClassName="size-4" />
+                </span>
+                <span className="text-sm font-semibold">{shopBrand.shopName}</span>
               </div>
               <NavLinks role={role} pathname={pathname} />
             </SheetContent>

@@ -5,12 +5,23 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, PackagePlus } from "lucide-react";
 import { formatLkr, parseLkrInput } from "@/lib/money/format";
+import { markupBpsFromPercentString } from "@/lib/products/markup";
+import {
+  openingQuantityError,
+  openingTotalCostError,
+  openingUnitCostCents,
+  quoteShelfPrice,
+} from "@/lib/products/opening-price";
 import { priceInputError } from "@/lib/products/price";
-import { ProductForm, type ProductFormValues } from "@/components/pos/product-form";
+import {
+  ProductForm,
+  productMarkupInputError,
+  type ProductFormValues,
+} from "@/components/pos/product-form";
 import { toast } from "sonner";
 import { useSession } from "next-auth/react";
 
-type Category = { _id: string; name: string };
+type Category = { _id: string; name: string; defaultMarkupBps?: number };
 
 export function ProductNewClient() {
   const router = useRouter();
@@ -19,12 +30,19 @@ export function ProductNewClient() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [saving, setSaving] = useState(false);
   const [priceError, setPriceError] = useState<string | null>(null);
+  const [openingCostError, setOpeningCostError] = useState<string | null>(null);
+  const [quantityError, setQuantityError] = useState<string | null>(null);
+  const [markupError, setMarkupError] = useState<string | null>(null);
   const [form, setForm] = useState<ProductFormValues>({
     name: "",
     sku: "",
     categoryId: "",
     price: "",
+    markupPercent: "",
+    pricingMode: "follow",
     quantity: "0",
+    openingCost: "",
+    averageCost: "",
     lowStockThreshold: "10",
     brand: "",
     batterySize: "",
@@ -35,41 +53,82 @@ export function ProductNewClient() {
     fetch("/api/categories").then((r) => r.json()).then((j) => setCategories(j.data ?? []));
   }, []);
 
-  const previewPrice = useMemo(() => {
-    if (!form.price.trim()) return "—";
-    try {
-      return formatLkr(parseLkrInput(form.price));
-    } catch {
-      return "—";
-    }
-  }, [form.price]);
+  const quote = useMemo(() => {
+    const quantity = /^\d+$/.test(form.quantity.trim()) ? Number(form.quantity) : 0;
+    const total = form.openingCost.trim() ? parseLkrInput(form.openingCost) : null;
+    const category = categories.find((item) => item._id === form.categoryId);
+    return quoteShelfPrice({
+      unitCostCents: quantity > 0 && total != null && total > 0 ? openingUnitCostCents(quantity, total) : null,
+      productMarkupBps: form.markupPercent.trim() ? markupBpsFromPercentString(form.markupPercent) : undefined,
+      categoryMarkupBps: category?.defaultMarkupBps,
+      pricingMode: form.pricingMode,
+      customPriceCents: form.price.trim() ? parseLkrInput(form.price) : null,
+    });
+  }, [categories, form]);
+
+  const previewPrice = quote.sellingPriceCents != null ? formatLkr(quote.sellingPriceCents) : "—";
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    const invalidPrice = priceInputError(form.price);
-    if (invalidPrice) {
-      setPriceError(invalidPrice);
-      toast.error(invalidPrice);
+    const invalidQuantity = openingQuantityError(form.quantity);
+    if (invalidQuantity) {
+      setQuantityError(invalidQuantity);
+      toast.error(invalidQuantity);
       return;
     }
+    const openingQty = Number(form.quantity);
+    const invalidOpeningCost = openingTotalCostError(openingQty, form.openingCost);
+    if (invalidOpeningCost) {
+      setOpeningCostError(invalidOpeningCost);
+      toast.error(invalidOpeningCost);
+      return;
+    }
+    const invalidMarkup = productMarkupInputError(form.markupPercent);
+    if (invalidMarkup) {
+      setMarkupError(invalidMarkup);
+      toast.error(invalidMarkup);
+      return;
+    }
+    const needsTypedPrice = form.pricingMode === "custom" || quote.suggestedPriceCents == null;
+    if (needsTypedPrice) {
+      const invalidPrice = priceInputError(form.price);
+      if (invalidPrice) {
+        setPriceError(invalidPrice);
+        toast.error(invalidPrice);
+        return;
+      }
+    }
+    if (quote.sellingPriceCents == null) {
+      toast.error("Enter a selling price before creating the product.");
+      return;
+    }
+    setOpeningCostError(null);
+    setQuantityError(null);
     setPriceError(null);
+    setMarkupError(null);
     setSaving(true);
-    const res = await fetch("/api/products", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const payload: Record<string, unknown> = {
         name: form.name,
         sku: form.sku,
         categoryId: form.categoryId,
-        priceCents: parseLkrInput(form.price),
-        quantity: Number(form.quantity),
+        priceCents: quote.sellingPriceCents,
+        markupPercent: form.markupPercent.trim() || null,
+        priceLocked: form.pricingMode === "custom",
+        quantity: openingQty,
         lowStockThreshold: Number(form.lowStockThreshold),
         isActive: form.isActive,
         attributes: {
           brand: form.brand.trim() || undefined,
           batterySize: form.batterySize.trim() || undefined,
         },
-      }),
+      };
+    if (openingQty > 0) {
+      payload.openingTotalCostCents = parseLkrInput(form.openingCost);
+    }
+    const res = await fetch("/api/products", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
     });
     const json = await res.json();
     setSaving(false);
@@ -93,7 +152,7 @@ export function ProductNewClient() {
   }
 
   return (
-    <div className="mx-auto max-w-2xl space-y-4 pb-8">
+    <div className="w-full space-y-4 pb-8">
       <Link
         href="/inventory/products"
         className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
@@ -117,15 +176,28 @@ export function ProductNewClient() {
           </div>
         </div>
 
-        <div className="grid gap-0 lg:grid-cols-[1fr_200px]">
+        <div className="grid gap-0 xl:grid-cols-[minmax(0,1fr)_320px]">
           <div className="p-5 sm:p-6">
             <ProductForm
               categories={categories}
               values={form}
               priceError={priceError}
+              markupError={markupError}
+              quantityError={quantityError}
+              openingCostError={openingCostError}
               onChange={(next) => {
                 setForm(next);
                 if (priceError && next.price !== form.price) setPriceError(priceInputError(next.price));
+                if (markupError && next.markupPercent !== form.markupPercent) {
+                  setMarkupError(productMarkupInputError(next.markupPercent));
+                }
+                if (quantityError && next.quantity !== form.quantity) {
+                  setQuantityError(openingQuantityError(next.quantity));
+                }
+                if (openingCostError && (next.openingCost !== form.openingCost || next.quantity !== form.quantity)) {
+                  const qty = /^\d+$/.test(next.quantity.trim()) ? Number(next.quantity) : 0;
+                  setOpeningCostError(openingTotalCostError(qty, next.openingCost));
+                }
               }}
               onSubmit={submit}
               submitLabel={saving ? "Creating…" : "Create product"}
@@ -151,7 +223,7 @@ export function ProductNewClient() {
               </p>
             </div>
             <p className="mt-4 text-[11px] leading-relaxed text-muted-foreground">
-              After saving, use <strong>Stock adjustments</strong> for restocks and write-offs.
+              After saving, record new deliveries with a <strong>goods receipt</strong>. Write-offs stay on stock adjustments.
             </p>
           </aside>
         </div>

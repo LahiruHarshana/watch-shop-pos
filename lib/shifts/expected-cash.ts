@@ -15,6 +15,7 @@ export function expectedCashFromEvents(input: {
   completedSales: { payments: CashPayment[] }[];
   voidedSales: { payments: CashPayment[] }[];
   repairPayments: { method?: string; amountCents?: number }[];
+  creditCashPayments?: { amountCents: number }[];
 }): number {
   const retailIn = input.completedSales.reduce((sum, sale) => sum + cashTotal(sale.payments), 0);
   const retailOut = input.voidedSales.reduce((sum, sale) => sum + cashTotal(sale.payments), 0);
@@ -22,5 +23,6 @@ export function expectedCashFromEvents(input: {
     if (payment.method !== "cash" || payment.amountCents == null) return sum;
     return sum + payment.amountCents;
   }, 0);
-  return input.openingFloatCents + retailIn + repairIn - retailOut;
+  const creditIn = (input.creditCashPayments ?? []).reduce((sum, row) => sum + row.amountCents, 0);
+  return input.openingFloatCents + retailIn + repairIn + creditIn - retailOut;
 }

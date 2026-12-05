@@ -24,6 +24,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { readResponseJson } from "@/lib/api/read-response-json";
+import { notifyShopSettingsUpdated } from "@/lib/settings/shop-brand-events";
 import { phoneError } from "@/lib/repairs/phone";
 import { SHOP_NAME, shopAddressError, shopEmailError, shopNameError } from "@/lib/settings/shop-profile";
 import { toast } from "sonner";
@@ -116,6 +117,7 @@ export function SettingsForm() {
       }));
     }
     toast.success("Settings saved");
+    notifyShopSettingsUpdated();
   }
 
   async function uploadLogo(e: React.ChangeEvent<HTMLInputElement>) {
@@ -137,6 +139,7 @@ export function SettingsForm() {
     if (patch.ok) {
       setForm((f) => ({ ...f, logoUrl: json.data.url }));
       toast.success("Logo updated");
+      notifyShopSettingsUpdated();
     }
   }
 

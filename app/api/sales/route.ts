@@ -13,7 +13,11 @@ import { Product } from "@/models/Product";
 import { Sale } from "@/models/Sale";
 import { Shift } from "@/models/Shift";
 import { User } from "@/models/User";
-import { businessDayRange } from "@/lib/time/business-day";
+import { postCreditCharge } from "@/lib/customers/credit-ledger";
+import { salePaymentStatus } from "@/lib/customers/validate";
+import { parseSaleCreditPayment } from "@/lib/sales/credit-payment";
+import { saleCreatedAtFilter } from "@/lib/sales/date-filter";
+import { Customer } from "@/models/Customer";
 
 export async function GET(request: Request) {
   const { response } = await requireRole(["admin", "cashier"]);
@@ -28,14 +32,16 @@ export async function GET(request: Request) {
   if (method === "cash" || method === "card" || method === "bank_transfer") {
     filter["payments.method"] = method;
   }
-  const date = searchParams.get("date");
   try {
-    if (date) {
-      const { start, end } = businessDayRange(date);
-      filter.createdAt = { $gte: start, $lte: end };
-    }
-  } catch {
-    return jsonError("VALIDATION", "Date must be YYYY-MM-DD", 400);
+    const createdAt = saleCreatedAtFilter({
+      date: searchParams.get("date"),
+      dateFrom: searchParams.get("dateFrom"),
+      dateTo: searchParams.get("dateTo"),
+    });
+    if (createdAt) filter.createdAt = createdAt;
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "Invalid date filter";
+    return jsonError("VALIDATION", message, 400);
   }
   const q = searchParams.get("q")?.trim();
   if (q) {
@@ -76,6 +82,15 @@ export async function POST(request: Request) {
     return jsonError("SHIFT_REQUIRED", "Open a shift before making a sale.", 400);
   }
 
+  const clientRequestId =
+    typeof body.clientRequestId === "string" && body.clientRequestId.trim()
+      ? body.clientRequestId.trim()
+      : undefined;
+  if (clientRequestId) {
+    const existing = await Sale.findOne({ clientRequestId }).lean();
+    if (existing) return jsonOk(existing);
+  }
+
   const cartLines: CartLineInput[] = lineItems.map((l: CartLineInput) => ({
     unitPriceCents: l.unitPriceCents,
     quantity: l.quantity,
@@ -83,20 +98,30 @@ export async function POST(request: Request) {
   }));
   const totals = calculateSaleTotals(cartLines, cartDiscount);
 
-  const paymentSum = (payments ?? []).reduce(
-    (s: number, p: { amountCents: number }) => s + p.amountCents,
-    0,
-  );
-  if (paymentSum !== totals.totalCents) {
-    return jsonError("PAYMENT_MISMATCH", "Payment total must match sale total.", 400);
+  const creditParse = parseSaleCreditPayment({
+    totalCents: totals.totalCents,
+    payments,
+    paidCents: body.paidCents,
+    creditCents: body.creditCents,
+    customerId: body.customerId,
+  });
+  if (!creditParse.ok) return jsonError("VALIDATION", creditParse.message, 400);
+  const { paidCents, creditCents } = creditParse;
+
+  const customerId = body.customerId ? String(body.customerId) : undefined;
+  if (customerId) {
+    const customer = await Customer.findById(customerId).select("_id").lean();
+    if (!customer) return jsonError("VALIDATION", "Customer not found.", 400);
   }
 
-  for (const p of payments ?? []) {
-    if (p.method === "cash") {
-      if (!p.tenderedCents || p.tenderedCents < p.amountCents) {
-        return jsonError("VALIDATION", "Insufficient cash tendered", 400);
+  if (paidCents > 0) {
+    for (const p of payments ?? []) {
+      if (p.method === "cash") {
+        if (!p.tenderedCents || p.tenderedCents < p.amountCents) {
+          return jsonError("VALIDATION", "Insufficient cash tendered", 400);
+        }
+        p.changeCents = p.tenderedCents - p.amountCents;
       }
-      p.changeCents = p.tenderedCents - p.amountCents;
     }
   }
 
@@ -129,6 +154,7 @@ export async function POST(request: Request) {
             lineDiscount: line.lineDiscount,
           },
         ]).totalCents;
+        const costUnknown = product.costCents == null;
         if (product.trackInventory) {
           product.quantity -= line.quantity;
           await product.save(session ? { session } : undefined);
@@ -146,6 +172,8 @@ export async function POST(request: Request) {
               }
             : undefined,
           lineTotalCents: lineTotal,
+          unitCostCents: costUnknown ? undefined : product.costCents,
+          costUnknown,
         });
       }
 
@@ -165,7 +193,12 @@ export async function POST(request: Request) {
         subtotalCents: totals.subtotalCents,
         discountTotalCents: totals.discountTotalCents,
         totalCents: totals.totalCents,
-        payments,
+        paidCents,
+        creditCents,
+        paymentStatus: salePaymentStatus(paidCents, creditCents),
+        customerId: customerId ?? undefined,
+        payments: paidCents > 0 ? payments : [],
+        clientRequestId,
         soldBy: user!.id,
         discountAppliedBy: totals.discountTotalCents > 0 ? user!.id : undefined,
         shiftId: openShift._id,
@@ -174,6 +207,20 @@ export async function POST(request: Request) {
       const sale = session
         ? await Sale.create([saleDoc], { session: session as ClientSession })
         : await Sale.create([saleDoc]);
+
+      if (creditCents > 0 && customerId) {
+        await postCreditCharge(
+          {
+            customerId,
+            amountCents: creditCents,
+            saleId: String(sale[0]._id),
+            invoiceNumber,
+            performedBy: user!.id,
+            clientRequestId: clientRequestId ? `${clientRequestId}:charge` : undefined,
+          },
+          session,
+        );
+      }
 
       return jsonOk(sale[0], 201);
     });

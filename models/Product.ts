@@ -7,6 +7,8 @@ const ProductSchema = new Schema(
     categoryId: { type: Schema.Types.ObjectId, ref: "Category", required: true },
     priceCents: { type: Number, required: true, min: 1 },
     costCents: { type: Number, min: 0 },
+    markupBps: { type: Number, min: 0 },
+    priceLocked: { type: Boolean, default: false },
     quantity: { type: Number, required: true, min: 0, default: 0 },
     lowStockThreshold: { type: Number, required: true, min: 0, default: 10 },
     attributes: {

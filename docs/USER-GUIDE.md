@@ -27,7 +27,7 @@ Installing the shop computer is covered in [SHOP-PC-DEPLOYMENT.md](SHOP-PC-DEPLO
 13. [Stock adjustments](#13-stock-adjustments)
 14. [Expenses](#14-expenses)
 15. [Expense types](#15-expense-types)
-16. [Daily report](#16-daily-report)
+16. [Reports](#16-reports)
 17. [Staff](#17-staff)
 18. [Shop settings](#18-shop-settings)
 19. [A full shop day](#19-a-full-shop-day)
@@ -47,7 +47,7 @@ It keeps five kinds of work in one place:
 | Repairs | Take a watch in, print a claim slip, move the job through the bench, and record payment when the customer collects it. |
 | Inventory | See what is on the shelf, add products, and (for an admin) correct quantities. |
 | Expenses | Record money the shop spent, such as lunch, fuel, rent, or the electricity bill. |
-| End of day | Count the cash drawer and read the daily report. |
+| End of day | Count the cash drawer and read period reports. |
 
 Money is shown in **Sri Lankan rupees (LKR)**. The business day used by Home, expenses, and the daily report is **Sri Lanka time (Asia/Colombo)**. A sale made at 12:30 a.m. still belongs to the new Colombo date, even if someone thinks of it as “last night.”
 
@@ -97,7 +97,9 @@ A cashier who types an admin address into the browser is sent back to Home. The 
 | Add or edit a product | — | Yes | No. The add page says “Only admins can add products.” |
 | Categories | Categories | Yes | No |
 | Stock adjustments | Stock | Yes | No |
-| Daily report | Reports | Yes | No |
+| Receive stock | Receive stock | Yes | No |
+| Suppliers | Suppliers | Yes | No |
+| Reports | Reports | Yes | No |
 | Shop settings | Settings | Yes | No |
 | Staff | Staff | Yes | No |
 | Expense types | Manage types | Yes | No |
@@ -307,10 +309,11 @@ The greeting is **Good day,** plus the first word of your name. Under it: **Coun
 |---|---|
 | Date line | Today’s weekday and date, for example Monday, Nov 16. |
 | Today | Retail sales **plus** repair collections for today. Voided sales are not included. |
-| Retail and repairs · net | That same total **minus today’s expenses**. |
+| Retail and repairs · net profit | **Gross profit** on retail (after cost of goods) **plus repairs, minus today’s expenses**. Lines sold without a unit cost are called out separately. |
 | New sale | Opens Checkout. |
 | Retail | Completed retail sales today. |
 | Repairs | Repair money collected today (watches marked delivered and paid today). |
+| Gross profit | Retail sales today minus the frozen unit cost on those lines. |
 | Expenses | Money recorded as spent today. |
 | Open jobs | Repair tickets that are not yet delivered. Under the number, an admin sees **N low stock** or **stock healthy**. |
 
@@ -354,7 +357,7 @@ Checkout is where you sell something that is already in inventory. Repairs are n
 
 ![Checkout with one item on the ticket](user-guide/04-checkout.png)
 
-The page title is **Checkout**. The line under it says **Tap a piece to add it. The ticket stays on the right.** Two badges show how many items are on the ticket and the running total.
+The page title is **Checkout**. The help text explains that you tap products to add them and use **New sale** on the ticket when another customer is waiting. Two badges show how many items are on the **active** ticket and its running total.
 
 You need an **open shift** before **Complete sale** will succeed. You can still build the ticket while the shift is closed; the sale is refused at the last step with **Open a shift before making a sale.**
 
@@ -373,6 +376,20 @@ The top-bar search does the same job. Type a name, press Enter, and Checkout ope
 
 Inactive products do not appear here.
 
+### Several customers at once (open sales)
+
+You can keep more than one sale open on Checkout without clearing the first ticket.
+
+| Control | What it does |
+|---|---|
+| **New sale** | Starts another empty ticket and switches to it. The sale you were building stays as you left it (items, discounts, cash tendered). |
+| Sale chips (**Sale 1**, **Sale 2**, …) | Appear when two or more tickets are open. Tap a chip to work on that sale. Each chip shows item count and total, or **empty**. |
+| **Discard** | Removes the active ticket. If it has items, the shop asks you to confirm. If it was the only ticket, a fresh empty **Sale 1** remains. |
+
+You can keep up to **eight** open sales in this browser tab. Finish or discard one before opening more. Open sales are remembered if you refresh the page or visit Sales or Home in the **same tab**; closing the tab clears them. Nothing is saved to the server until you press **Complete sale**.
+
+When you complete a sale and **other tickets are still open**, you stay on Checkout and can continue with the next customer. A short message offers **View receipt** for the invoice you just finished. When that was the only ticket, behaviour is unchanged: you go to the receipt screen.
+
 ### The ticket
 
 | Control | What it does |
@@ -387,7 +404,7 @@ Inactive products do not appear here.
 | Cash / Card / Bank | The payment method. One method per sale. |
 | Amount tendered (LKR) | Cash only. What the customer handed you. |
 | Change | Cash only. Tendered minus the total. It never goes below zero on screen. |
-| Complete sale | Saves the invoice, reduces stock, and opens the receipt. While it saves, the button reads **Processing…**. It stays disabled while the ticket is empty. |
+| Complete sale | Saves the invoice and reduces stock. If no other tickets are open, opens the receipt. If other tickets remain, stays on Checkout (see **Several customers at once** above). While it saves, the button reads **Processing…**. It stays disabled while the ticket is empty. |
 
 An empty ticket says **Your cart is empty.**
 
@@ -708,6 +725,7 @@ The card shows the name, SKU, **N in stock**, and:
 |---|---|
 | Category | The catalog group. |
 | Price | Shelf price before discounts. |
+| Avg. unit cost | Moving average purchase cost used for profit. **Not set** means sales of this SKU are excluded from gross profit until you record cost. |
 | Low stock at | The alert level, in units. |
 | Status | **Active** or **Inactive**. |
 | Brand | Optional. |
@@ -715,7 +733,7 @@ The card shows the name, SKU, **N in stock**, and:
 
 The footer says to use **Stock adjustments** for purchases and write-offs. The quantity on this page is not a box you can type into after the product exists.
 
-**Edit product** (admin) opens the same form as add, with quantity locked. **Save changes** / **Saving…** stores the other fields. **Cancel** leaves edit mode. Success: **Product updated**. Failure: **Save failed**.
+**Edit product** (admin) opens the same form as add, with quantity locked. **Average unit cost (LKR)** sets cost for stock already on hand without a purchase record (quantity does not change). **Save changes** / **Saving…** stores the other fields. **Cancel** leaves edit mode. Success: **Product updated**. Failure: **Save failed**.
 
 **Remove** (admin) asks **Remove this product from the catalog? Past sales stay intact.** Confirming sets the product inactive. It disappears from checkout and from the normal inventory list. Old invoices still show the name and SKU. Success: **Product removed from catalog**. This is not a permanent wipe, and there is no separate “delete forever” button. An admin can find it again with **Include inactive**, edit it, and tick **Active in catalog**.
 
@@ -740,7 +758,8 @@ A cashier who opens this address sees **Only admins can add products** and **Bac
 | Field | Notes |
 |---|---|
 | Price (LKR) | Required, greater than zero, up to two decimal places. Letters are not allowed. This is the price before discounts. |
-| Opening quantity | How many you have today. `0` is allowed. A number above zero is stored as a stock adjustment with the note “Opening stock”. |
+| Opening quantity | How many you have today. `0` is allowed. |
+| Opening stock cost (LKR) | Appears when opening quantity is above zero. **Total** amount paid for those units (not per piece). Stored as the first cost layer and logged as opening stock. |
 | Low stock alert | Warn when stock falls to this level or below. The form starts at 10. |
 
 **Attributes** — *Brand and battery size help staff find the right item.*
@@ -765,7 +784,7 @@ Other failures: **Failed to create product**, or **SKU already exists** if that 
 
 1. **Inventory** → **Add product**.
 2. Name `Leather Strap 18mm Navy`. SKU `STR-LTH-18`. Category **Leather Straps**.
-3. Price `3200`. Opening quantity `6`. Low stock alert `3`. Brand `Premier`.
+3. Price `3200`. Opening quantity `6`. Opening stock cost `12000` (total for all six). Low stock alert `3`. Brand `Premier`.
 4. Leave **Active in catalog** ticked.
 5. **Create product**.
 6. Checkout can sell it immediately, as long as a shift is open.
@@ -816,7 +835,9 @@ Admin only. This is the only place to add or remove units after a product exists
 
 ![Stock adjustments](user-guide/15-stock.png)
 
-**Stock adjustments** — **Add or remove units. Use a positive number to restock, negative to write off.**
+**Stock adjustments** — **Write-offs and count fixes. Supplier deliveries use Receive stock.**
+
+Use **Receive stock** on this page (or from the catalog menu) when a supplier delivery arrives. This screen is for **damage**, **correction**, and **other** only. A positive quantity is allowed only with **Correction** (shelf count fix). To add sellable stock from a supplier, always use a goods receipt.
 
 **Back to inventory** returns to the product list.
 
@@ -846,14 +867,13 @@ Admin only. This is the only place to add or remove units after a product exists
 
 | Button | Stored reason | When to use it |
 |---|---|---|
-| Restock — Purchase delivery | Purchase | A supplier delivery. |
 | Damage — Write-off | Damage | Broken, lost, or unsellable. |
 | Correction — Count fix | Correction | The shelf count and the system disagreed. |
 | Other — Misc. | Other | Anything else. |
 
 **Note (optional)** — invoice number, supplier, or damage notes. Example: `Delivery note #4521`.
 
-**Clear form** empties the form. **Apply adjustment** / **Applying…** saves. The button stays disabled until a product, a non-zero quantity, and a reason are set.
+**Clear form** empties the form. **Apply adjustment** / **Applying…** saves. The button stays disabled until a product, a non-zero quantity, and a reason are set. Positive quantities work only with **Correction**.
 
 | Message | Meaning |
 |---|---|
@@ -868,13 +888,16 @@ A paged history: product name, SKU, the plus or minus quantity, the reason, when
 
 ### Example: a delivery of 24 batteries
 
-1. **Stock**.
-2. Search `CR2032` and choose **CR2032 Watch Battery**.
-3. Press **+24** (or type `24`).
-4. Press **Restock**.
-5. Note `Delivery note #4521`.
-6. **Apply adjustment**.
-7. Checkout’s “in stock” badge for that battery rises by 24.
+Record this under **Receive stock**, not on this page. See [Receive stock](#13a-receive-stock).
+
+### Example: a delivery (where to go)
+
+1. **Receive stock** from the menu (or **Receive stock** on this page).
+2. Choose supplier **CellPack Distributors** (or add one under **Suppliers**).
+3. Add a line: **CR2032 Watch Battery**, qty `24`, line total paid `2400`.
+4. Invoice ref `DN-4521` if you want it on the report.
+5. **Save goods receipt**.
+6. Stock, average cost, and the **Purchases** report update together.
 
 ### Example: one damaged strap
 
@@ -883,6 +906,30 @@ A paged history: product name, SKU, the plus or minus quantity, the reason, when
 3. Press **Damage**.
 4. Note `Torn keeper, not sellable`.
 5. **Apply adjustment**.
+
+---
+
+## 13a. Receive stock
+
+Admin only. One **goods receipt** per supplier delivery. Several products can share the same receipt.
+
+| Field | Notes |
+|---|---|
+| Supplier | Required. [Manage suppliers](#13b-suppliers) if the name is not listed yet. |
+| Received on | Colombo date the stock arrived (used on the purchases report). |
+| Invoice / delivery ref | Optional. Shown on purchase reports. |
+| Line: product, qty, line total paid | Per row: **total LKR paid for that row** (not per unit). |
+| Save goods receipt | Creates receipt `GR-…`, increases stock, updates average unit cost, and links each line to stock history. |
+
+Profit on sales uses the updated average. The amount you paid is **not** also logged under Expenses.
+
+---
+
+## 13b. Suppliers
+
+Admin only. Names used on goods receipts.
+
+Add suppliers with name (required), phone, and note. **Stop using** hides a supplier from new receipts; old receipts keep the name.
 
 ---
 
@@ -951,7 +998,7 @@ Record Friday’s electricity bill of LKR 6,400.
 4. What you paid for: `Electricity bill`. The type should switch to **Utilities** by itself. If it does not, press **Utilities**.
 5. **Add a note** if you want the bill number.
 6. **Save for** that Friday.
-7. Home and the daily report for that date include the LKR 6,400. Net profit for the day goes down by the same amount.
+7. Home and the daily report for that date include the LKR 6,400 in **Expenses**. **Net profit** for the day is gross profit on retail plus repair income, minus that expense (and minus cost of goods on any retail sold that day).
 
 ---
 
@@ -999,21 +1046,28 @@ You do not delete old expenses by stopping a type.
 
 ---
 
-## 16. Daily report
+## 16. Reports
 
-Admin only. This is the end-of-day picture for one Colombo date.
+Admin only. One screen for **profit**, **sales**, **purchases**, **expenses**, and **stock value**. All figures use **Asia/Colombo** calendar dates unless noted.
 
 ![Daily report](user-guide/18-daily-report.png)
 
-**End of day** / **Daily sales** — **Retail and repair revenue for the selected date.**
+### Date range
 
 | Control | What it does |
 |---|---|
-| Date | The Colombo day to report. It opens on today. |
-| CSV | Downloads a spreadsheet named `daily-report-YYYY-MM-DD.csv`. |
-| PDF | Downloads `daily-report-YYYY-MM-DD.pdf`. |
+| Today | Just the current Colombo day. Same as a single-day report. |
+| This week | Monday through today. |
+| This month | First of the month through today. |
+| This year | 1 January through today. |
+| Custom | Pick **From** and **To**. One day is allowed. Up to 366 days. |
 
-The summary line reads the long date, **Asia/Colombo**, the number of sales, and the number of repairs. It adds **voids** when any invoice was voided that day, and **drawer variance** when at least one shift was closed that day.
+Each headline total also shows the change versus the **previous period** of the same length (for example, this month compared with the same number of days ending the day before the month started).
+
+| Control | What it does |
+|---|---|
+| CSV | Spreadsheet for the selected range (`report-YYYY-MM-DD-to-YYYY-MM-DD.csv`). |
+| PDF | One-page summary PDF for the same range. |
 
 ### How to read the numbers
 
@@ -1021,24 +1075,23 @@ The picture above is the sample shop on **Saturday, 14 November 2026**: retail L
 
 | Figure | What is included | What is left out |
 |---|---|---|
-| Revenue mix | Retail plus repairs, and the percent of each. | Expenses. |
-| Retail | Sum of **completed** sale totals created that day, and the count of those sales. | Voided sales. |
-| Repairs | Payments recorded when a ticket was marked delivered that day. | Open estimates. Pipeline on the repair board is not income. |
-| Expenses | Expenses whose date is that day. | Stock purchases. Those are quantity changes, not expenses. |
-| Net | Retail + repairs − expenses. | It is not “cash in the drawer”. Card and bank are included in retail and repairs. |
-| Expenses by category | The same day’s expenses, split by type. | Other days. |
-| Payments by method | Cash, card, and bank transfer from **both** sales and repair collections that day. | A void’s original payment is not left inside this breakdown. |
-| Drawer variance | On the summary line, the sum of variances for shifts **closed** that day. | A shift that is still open. Card and bank totals. |
-
-The on-screen cards do not show a separate discount total. The CSV and the PDF do include discounts.
+| Retail | Sum of **completed** sale totals **created** in the range. | Voided sales. |
+| Repairs | Payments when a ticket was marked delivered in the range. | Open repair estimates. |
+| Purchases | Goods receipts with **Received on** in the range; supplier breakdown. | Not subtracted from net profit again. |
+| Cost of goods | Frozen unit cost on retail lines sold in the range. | Lines with no unit cost (called out on screen). |
+| Gross profit | Retail minus cost of goods. | |
+| Expenses | Expenses whose **spent on** date falls in the range. | Stock purchases. |
+| Net profit | Gross profit + repairs − expenses. | Not the same as cash in the drawer. |
+| Stock on hand now | Current quantity × cost and × retail price. | Not filtered by the date range. |
+| Top products | By revenue and by gross profit in the range. | |
+| Payments | Cash, card, and bank from sales and repairs in the range. | |
+| Voids / drawer variance | Voids in the range; variance for shifts closed in the range. | |
 
 ### Export
 
-1. Choose the date.
-2. Wait until the cards show that date’s figures.
-3. Press **CSV** if you want a spreadsheet, or **PDF** if you want a page to file or send.
-
-Use the report after the drawer is counted if you want the variance line. You can still run the report earlier; variance appears only after a shift is closed on that date.
+1. Choose a preset or custom **From** / **To**.
+2. Wait for the cards to refresh.
+3. **CSV** or **PDF** downloads the same totals shown on screen (plus category, supplier, and top-product rows in CSV).
 
 ---
 

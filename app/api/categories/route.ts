@@ -9,6 +9,7 @@ import {
   slugFromName,
   sortOrderError,
 } from "@/lib/categories/validate";
+import { markupBpsFromApiBody } from "@/lib/products/markup";
 import mongoose from "mongoose";
 
 export async function GET(request: Request) {
@@ -45,11 +46,14 @@ export async function POST(request: Request) {
   if (await Category.exists({ slug })) {
     return jsonError("CONFLICT", "A category with this name already exists.", 409);
   }
+  const markupField = markupBpsFromApiBody(body.defaultMarkupBps ?? body.defaultMarkupPercent);
+  if (markupField.error) return jsonError("VALIDATION", markupField.error, 400);
   const category = await Category.create({
     name,
     slug,
     parentId,
     sortOrder: body.sortOrder == null || body.sortOrder === "" ? 0 : Number(body.sortOrder),
+    ...(markupField.bps != null ? { defaultMarkupBps: markupField.bps } : {}),
   });
   return jsonOk(category, 201);
 }

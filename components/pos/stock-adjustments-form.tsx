@@ -13,9 +13,9 @@ import {
   PackagePlus,
   Plus,
   TrendingDown,
-  TrendingUp,
 } from "lucide-react";
 import { readResponseJson } from "@/lib/api/read-response-json";
+import { formatLkr } from "@/lib/money/format";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -40,13 +40,15 @@ type AdjustmentRow = {
   delta: number;
   reason: string;
   note?: string;
+  totalCostCents?: number;
   createdAt: string;
   productId?: { name: string; sku: string } | null;
+  supplierId?: { name: string } | null;
+  goodsReceiptId?: { receiptNumber: string } | null;
   performedBy?: { name: string } | null;
 };
 
 const reasonOptions = [
-  { value: "purchase", label: "Restock", sub: "Purchase delivery", icon: TrendingUp, tone: "text-emerald-600" },
   { value: "damage", label: "Damage", sub: "Write-off", icon: TrendingDown, tone: "text-red-600" },
   { value: "correction", label: "Correction", sub: "Count fix", icon: Layers, tone: "text-primary" },
   { value: "other", label: "Other", sub: "Misc.", icon: Package, tone: "text-muted-foreground" },
@@ -63,6 +65,7 @@ const quickDeltas = [
 ] as const;
 
 function reasonLabel(value: string) {
+  if (value === "purchase") return "Restock";
   return reasonOptions.find((r) => r.value === value)?.label ?? value;
 }
 
@@ -75,7 +78,7 @@ export function StockAdjustmentsForm() {
   const [productId, setProductId] = useState("");
   const [productQuery, setProductQuery] = useState("");
   const [delta, setDelta] = useState("");
-  const [reason, setReason] = useState("purchase");
+  const [reason, setReason] = useState("damage");
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -121,11 +124,14 @@ export function StockAdjustmentsForm() {
       : null;
 
   const deltaValid = delta !== "" && !Number.isNaN(deltaNum) && deltaNum !== 0;
-
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!deltaValid) {
       toast.error("Enter a non-zero quantity change");
+      return;
+    }
+    if (deltaNum > 0 && reason !== "correction") {
+      toast.error("To add stock from a supplier, record a goods receipt. Use Correction for a count fix.");
       return;
     }
     setSubmitting(true);
@@ -174,8 +180,15 @@ export function StockAdjustmentsForm() {
       <header>
         <h1 className="text-4xl md:text-5xl">Stock adjustments</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Add or remove units. Use a positive number to restock, negative to write off.
+          Write-offs and count fixes only. To receive supplier stock, use a goods receipt.
         </p>
+        <Link
+          href="/inventory/receipts/new"
+          className="mt-3 inline-flex h-10 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground"
+        >
+          <PackagePlus className="size-4" aria-hidden />
+          Receive stock
+        </Link>
       </header>
 
       <div className="grid gap-5 lg:grid-cols-5">
@@ -307,7 +320,7 @@ export function StockAdjustmentsForm() {
               </FormSection>
 
               <FormSection title="Why?" description="Used on the adjustment history.">
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                   {reasonOptions.map((opt) => {
                     const Icon = opt.icon;
                     const active = reason === opt.value;
@@ -356,7 +369,12 @@ export function StockAdjustmentsForm() {
                 </Button>
                 <Button
                   type="submit"
-                  disabled={submitting || !productId || !deltaValid}
+                  disabled={
+                    submitting ||
+                    !productId ||
+                    !deltaValid ||
+                    (deltaNum > 0 && reason !== "correction")
+                  }
                   className="h-10 rounded-xl font-semibold sm:min-w-[200px]"
                 >
                   {submitting ? "Applying…" : "Apply adjustment"}
@@ -470,7 +488,14 @@ function HistoryItem({ row }: { row: AdjustmentRow }) {
         </Badge>
       </div>
       <p className="mt-1.5 text-[11px] text-muted-foreground">
-        {reasonLabel(row.reason)} · {when}
+        {reasonLabel(row.reason)}
+        {row.reason === "purchase" && row.totalCostCents != null
+          ? ` · ${formatLkr(row.totalCostCents)}`
+          : ""}
+        {row.supplierId?.name ? ` · ${row.supplierId.name}` : ""}
+        {row.goodsReceiptId?.receiptNumber ? ` · ${row.goodsReceiptId.receiptNumber}` : ""}
+        {" · "}
+        {when}
         {row.performedBy?.name ? ` · ${row.performedBy.name}` : ""}
       </p>
     </li>

@@ -6,20 +6,29 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, Pencil, Package } from "lucide-react";
 import { formatLkr, parseLkrInput } from "@/lib/money/format";
 import { isLowStock } from "@/lib/products/low-stock";
+import { costInputError } from "@/lib/products/cost";
 import { priceInputError } from "@/lib/products/price";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { ProductForm, type ProductFormValues } from "@/components/pos/product-form";
+import {
+  ProductForm,
+  productMarkupInputError,
+  productMarkupPercentFromBps,
+  type ProductFormValues,
+} from "@/components/pos/product-form";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { useSession } from "next-auth/react";
 
-type Category = { _id: string; name: string };
+type Category = { _id: string; name: string; defaultMarkupBps?: number };
 type Product = {
   _id: string;
   name: string;
   sku: string;
   priceCents: number;
+  costCents?: number;
+  markupBps?: number;
+  priceLocked?: boolean;
   quantity: number;
   lowStockThreshold?: number;
   isActive?: boolean;
@@ -53,12 +62,21 @@ export function ProductDetailClient({
   const [categories, setCategories] = useState<Category[]>([]);
   const [saving, setSaving] = useState(false);
   const [priceError, setPriceError] = useState<string | null>(null);
+  const [averageCostError, setAverageCostError] = useState<string | null>(null);
+  const [markupError, setMarkupError] = useState<string | null>(null);
   const [form, setForm] = useState<ProductFormValues>({
     name: initial.name,
     sku: initial.sku,
     categoryId: categoryIdValue(initial),
     price: String(initial.priceCents / 100),
+    markupPercent: productMarkupPercentFromBps(initial.markupBps),
+    pricingMode: initial.priceLocked === true ? "custom" : "follow",
     quantity: String(initial.quantity),
+    openingCost: "",
+    averageCost:
+      initial.costCents != null && initial.costCents > 0
+        ? String(initial.costCents / 100)
+        : "",
     lowStockThreshold: String(initial.lowStockThreshold ?? 10),
     brand: initial.attributes?.brand ?? "",
     batterySize: initial.attributes?.batterySize ?? "",
@@ -73,29 +91,59 @@ export function ProductDetailClient({
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    const invalidPrice = priceInputError(form.price);
-    if (invalidPrice) {
-      setPriceError(invalidPrice);
-      toast.error(invalidPrice);
+    const hasKnownCost = form.averageCost.trim()
+      ? parseLkrInput(form.averageCost) > 0
+      : product.costCents != null && product.costCents > 0;
+    if (form.pricingMode === "custom" || !hasKnownCost) {
+      const invalidPrice = priceInputError(form.price);
+      if (invalidPrice) {
+        setPriceError(invalidPrice);
+        toast.error(invalidPrice);
+        return;
+      }
+    }
+    const invalidMarkup = productMarkupInputError(form.markupPercent);
+    if (invalidMarkup) {
+      setMarkupError(invalidMarkup);
+      toast.error(invalidMarkup);
       return;
     }
+    if (form.averageCost.trim()) {
+      const invalidCost = costInputError(form.averageCost);
+      if (invalidCost) {
+        setAverageCostError(invalidCost);
+        toast.error(invalidCost);
+        return;
+      }
+    }
+    setAverageCostError(null);
     setPriceError(null);
+    setMarkupError(null);
     setSaving(true);
+    const patch: Record<string, unknown> = {
+      name: form.name,
+      sku: form.sku,
+      categoryId: form.categoryId,
+      priceCents: form.price.trim() ? parseLkrInput(form.price) : product.priceCents,
+      markupPercent: form.markupPercent.trim() || null,
+      priceLocked: form.pricingMode === "custom",
+      lowStockThreshold: Number(form.lowStockThreshold),
+      isActive: form.isActive,
+      attributes: {
+        brand: form.brand.trim() || undefined,
+        batterySize: form.batterySize.trim() || undefined,
+      },
+    };
+    if (form.averageCost.trim()) {
+      patch.costCents = parseLkrInput(form.averageCost);
+    }
+    if (form.pricingMode === "follow") {
+      patch.applySuggestedPrice = true;
+    }
     const res = await fetch(`/api/products/${product._id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: form.name,
-        sku: form.sku,
-        categoryId: form.categoryId,
-        priceCents: parseLkrInput(form.price),
-        lowStockThreshold: Number(form.lowStockThreshold),
-        isActive: form.isActive,
-        attributes: {
-          brand: form.brand.trim() || undefined,
-          batterySize: form.batterySize.trim() || undefined,
-        },
-      }),
+      body: JSON.stringify(patch),
     });
     const json = await res.json();
     setSaving(false);
@@ -167,14 +215,25 @@ export function ProductDetailClient({
               categories={categories}
               values={form}
               priceError={priceError}
+              markupError={markupError}
+              averageCostError={averageCostError}
               onChange={(next) => {
                 setForm(next);
                 if (priceError && next.price !== form.price) setPriceError(priceInputError(next.price));
+                if (markupError && next.markupPercent !== form.markupPercent) {
+                  setMarkupError(productMarkupInputError(next.markupPercent));
+                }
+                if (averageCostError && next.averageCost !== form.averageCost) {
+                  setAverageCostError(
+                    next.averageCost.trim() ? costInputError(next.averageCost) : null,
+                  );
+                }
               }}
               onSubmit={save}
               submitLabel={saving ? "Saving…" : "Save changes"}
               disabled={saving}
               lockQuantity
+              allowSetAverageCost={product.costCents == null}
               onCancel={() => setEditingOverride(false)}
             />
           </div>
@@ -205,7 +264,18 @@ export function ProductDetailClient({
             </div>
             <div>
               <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Price</dt>
-              <dd className="mt-1 text-lg font-bold text-primary">{formatLkr(product.priceCents)}</dd>
+              <dd className="mt-1 text-lg font-bold text-primary">
+                {formatLkr(product.priceCents)}
+                <span className="ml-2 text-xs font-normal text-muted-foreground">
+                  {product.priceLocked ? "(your price)" : "(follows markup)"}
+                </span>
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Avg. unit cost</dt>
+              <dd className="mt-1 font-medium">
+                {product.costCents != null ? formatLkr(product.costCents) : "Not set — profit on sales is unknown"}
+              </dd>
             </div>
             <div>
               <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Low stock at</dt>

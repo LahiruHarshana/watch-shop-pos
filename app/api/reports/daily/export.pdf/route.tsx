@@ -35,8 +35,11 @@ export async function GET(request: Request) {
     ["Paid repairs", String(report.repairCount)],
     ["Voids", `${report.voidCount} (${formatLkr(report.voidCents)})`],
     ["Drawer variance", report.drawerVarianceCents == null ? "No closed shift" : formatLkr(report.drawerVarianceCents)],
+    ["Cost of goods sold", formatLkr(report.cogsCents)],
+    ["Gross profit (retail)", formatLkr(report.grossProfitCents)],
+    ["Retail without unit cost", formatLkr(report.retailMissingCostCents)],
     ["Expenses", formatLkr(report.expenseCents)],
-    ["Net after expenses", formatLkr(report.netCents)],
+    ["Net profit", formatLkr(report.netCents)],
     ...report.expenseCategories.map((category) => [`Expense: ${category.name}`, formatLkr(category.amountCents)] as [string, string]),
   ];
   const buffer = await renderToBuffer(

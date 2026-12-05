@@ -6,6 +6,8 @@ import {
 } from "@/lib/db/with-optional-transaction";
 import { requireRole } from "@/lib/api/auth-guard";
 import { jsonError, jsonOk } from "@/lib/api/response";
+import { averageAfterVoidReturn } from "@/lib/inventory/moving-average-cost";
+import { postCreditVoid } from "@/lib/customers/credit-ledger";
 import { Product } from "@/models/Product";
 import { Sale } from "@/models/Sale";
 
@@ -33,11 +35,46 @@ export async function POST(
         await abortTransactionIfActive(session);
         return jsonError("VALIDATION", "Sale already voided", 400);
       }
+      const creditCents = sale.creditCents ?? 0;
+      if (creditCents > 0 && sale.customerId) {
+        try {
+          await postCreditVoid(
+            {
+              customerId: String(sale.customerId),
+              amountCents: creditCents,
+              saleId: String(sale._id),
+              invoiceNumber: sale.invoiceNumber,
+              performedBy: user!.id,
+            },
+            session,
+          );
+        } catch (error) {
+          await abortTransactionIfActive(session);
+          const message =
+            error instanceof Error
+              ? error.message
+              : "Cannot void sale while customer payments exceed the reversed credit.";
+          return jsonError("VALIDATION", message, 400);
+        }
+      }
       for (const line of sale.lineItems) {
         const productQuery = Product.findById(line.productId);
         const product = session ? await productQuery.session(session) : await productQuery;
         if (product?.trackInventory) {
+          const onHandBefore = product.quantity;
           product.quantity += line.quantity;
+          if (
+            line.costUnknown !== true &&
+            line.unitCostCents != null &&
+            line.quantity > 0
+          ) {
+            product.costCents = averageAfterVoidReturn(
+              onHandBefore,
+              product.costCents,
+              line.quantity,
+              line.unitCostCents,
+            );
+          }
           await product.save(session ? { session } : undefined);
         }
       }

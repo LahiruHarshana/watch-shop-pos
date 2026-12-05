@@ -7,6 +7,7 @@ const CategorySchema = new Schema(
     sortOrder: { type: Number, default: 0 },
     parentId: { type: Schema.Types.ObjectId, ref: "Category", default: null },
     isActive: { type: Boolean, default: true },
+    defaultMarkupBps: { type: Number, min: 0 },
   },
   { timestamps: true },
 );

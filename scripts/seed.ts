@@ -12,6 +12,10 @@ import { Shift } from "../models/Shift";
 import { Sale } from "../models/Sale";
 import { RepairTicket } from "../models/RepairTicket";
 import { StockAdjustment } from "../models/StockAdjustment";
+import { Supplier } from "../models/Supplier";
+import { GoodsReceipt } from "../models/GoodsReceipt";
+import { applyPurchaseToInventory } from "../lib/inventory/apply-purchase";
+import { purchaseUnitCostCents } from "../lib/inventory/moving-average-cost";
 import { Expense } from "../models/Expense";
 import { ExpenseCategory } from "../models/ExpenseCategory";
 import { ensureDefaultExpenseCategories } from "../lib/expenses/ensure";
@@ -174,6 +178,7 @@ function todayKey() {
 async function clearSeedTransactionalData() {
   await Sale.deleteMany({ invoiceNumber: /^INV-SEED-/ });
   await RepairTicket.deleteMany({ ticketId: /^R-SEED-/ });
+  await GoodsReceipt.deleteMany({ note: SEED_NOTE });
   await StockAdjustment.deleteMany({ note: SEED_NOTE });
   await Shift.deleteMany({ notes: SEED_NOTE });
   await Expense.deleteMany({ note: SEED_NOTE });
@@ -261,6 +266,7 @@ async function upsertCatalog() {
         sku: p.sku,
         categoryId,
         priceCents: p.priceCents,
+        costCents: Math.round(p.priceCents * 0.55),
         quantity: p.quantity,
         lowStockThreshold: p.lowStockThreshold,
         attributes: p.attributes ?? {},
@@ -305,6 +311,7 @@ async function createSale(
     const lineTotal = calculateSaleTotals([
       { unitPriceCents: p.priceCents, quantity: l.quantity },
     ]).totalCents;
+    const costUnknown = p.costCents == null;
     return {
       productId: p._id,
       name: p.name,
@@ -312,6 +319,8 @@ async function createSale(
       quantity: l.quantity,
       unitPriceCents: p.priceCents,
       lineTotalCents: lineTotal,
+      unitCostCents: costUnknown ? undefined : p.costCents,
+      costUnknown,
     };
   });
 
@@ -612,28 +621,75 @@ async function seedRepairs(
   }
 }
 
-async function seedStockAdjustments(
+async function seedSuppliersAndReceipts(
   adminId: mongoose.Types.ObjectId,
   productsBySku: Map<string, mongoose.Types.ObjectId>,
 ) {
   const batteryId = productsBySku.get("BAT-CR2032");
-  const strapId = productsBySku.get("STR-LTH-20");
-  if (!batteryId || !strapId) return;
+  if (!batteryId) return;
+
+  const supplier = await Supplier.findOneAndUpdate(
+    { name: "CellPack Distributors" },
+    {
+      name: "CellPack Distributors",
+      phone: "+94 11 555 0100",
+      note: SEED_NOTE,
+      isActive: true,
+    },
+    { upsert: true, returnDocument: "after" },
+  );
 
   const bat = await Product.findById(batteryId);
-  const strap = await Product.findById(strapId);
-  if (!bat || !strap) return;
+  if (!bat) return;
 
-  await StockAdjustment.create({
-    productId: batteryId,
-    delta: 24,
-    reason: "purchase",
+  const quantity = 24;
+  const totalCostCents = quantity * 12000;
+  const receivedOn = addBusinessDays(businessTodayKey(), -7);
+  const receiptNumber = "GR-SEED-0001";
+  const receipt = await GoodsReceipt.create({
+    receiptNumber,
+    supplierId: supplier._id,
+    receivedOn,
+    invoiceRef: "DN-SEED-4521",
     note: SEED_NOTE,
-    performedBy: adminId,
+    lineItems: [
+      {
+        productId: batteryId,
+        name: bat.name,
+        sku: bat.sku,
+        quantity,
+        totalCostCents,
+        unitCostCents: purchaseUnitCostCents(totalCostCents, quantity),
+      },
+    ],
+    totalCostCents,
+    receivedBy: adminId,
     createdAt: daysAgo(7),
   });
-  bat.quantity += 24;
-  await bat.save();
+
+  const applied = await applyPurchaseToInventory({
+    productId: String(batteryId),
+    quantity,
+    totalCostCents,
+    performedBy: String(adminId),
+    supplierId: String(supplier._id),
+    goodsReceiptId: String(receipt._id),
+    note: `Goods receipt ${receiptNumber}`,
+  });
+  await GoodsReceipt.findByIdAndUpdate(receipt._id, {
+    $set: { "lineItems.0.stockAdjustmentId": new mongoose.Types.ObjectId(applied.adjustmentId) },
+  });
+}
+
+async function seedStockAdjustments(
+  adminId: mongoose.Types.ObjectId,
+  productsBySku: Map<string, mongoose.Types.ObjectId>,
+) {
+  const strapId = productsBySku.get("STR-LTH-20");
+  if (!strapId) return;
+
+  const strap = await Product.findById(strapId);
+  if (!strap) return;
 
   await StockAdjustment.create({
     productId: strapId,
@@ -698,6 +754,7 @@ async function main() {
 
   await seedShiftsAndSales(cashier._id, productsBySku);
   await seedRepairs(admin._id, cashier._id);
+  await seedSuppliersAndReceipts(admin._id, productsBySku);
   await seedStockAdjustments(admin._id, productsBySku);
   await seedExpenses(admin._id);
 
@@ -724,7 +781,8 @@ async function main() {
   console.log("Repairs: 5 tickets (pending → delivered)");
   console.log("Sales: 8 sample invoices (last 7 days + today on open shift)");
   console.log("Shifts: 1 closed (yesterday) + 1 open (today)");
-  console.log("Stock: 2 adjustment records");
+  console.log("Suppliers: CellPack Distributors + 1 goods receipt");
+  console.log("Stock: 1 goods receipt line + 1 damage adjustment");
   console.log("Expenses: 8 categories and 9 sample expenses");
   process.exit(0);
 }

@@ -19,6 +19,8 @@ export async function GET(request: Request) {
     StockAdjustment.countDocuments(),
     StockAdjustment.find()
       .populate("productId", "name sku")
+      .populate("supplierId", "name")
+      .populate("goodsReceiptId", "receiptNumber")
       .populate("performedBy", "name")
       .sort({ createdAt: -1 })
       .skip(skip)
@@ -37,6 +39,17 @@ export async function POST(request: Request) {
   if (!productId || !delta || !reason) {
     return jsonError("VALIDATION", "productId, delta, and reason required", 400);
   }
+  if (reason === "purchase") {
+    return jsonError(
+      "VALIDATION",
+      "Record stock purchases with a goods receipt (Inventory → Receive stock).",
+      400,
+    );
+  }
+  const deltaNum = Number(delta);
+  if (!Number.isInteger(deltaNum) || deltaNum === 0) {
+    return jsonError("VALIDATION", "Enter a non-zero whole-number quantity change", 400);
+  }
   try {
     return await withOptionalTransaction(async (session) => {
       const productQuery = Product.findById(productId);
@@ -45,7 +58,7 @@ export async function POST(request: Request) {
         await abortTransactionIfActive(session);
         return jsonError("NOT_FOUND", "Product not found", 404);
       }
-      const newQty = product.quantity + Number(delta);
+      const newQty = product.quantity + deltaNum;
       if (newQty < 0) {
         await abortTransactionIfActive(session);
         return jsonError("VALIDATION", "Quantity cannot go negative", 400);
@@ -54,7 +67,7 @@ export async function POST(request: Request) {
       await product.save(session ? { session } : undefined);
       const adjustment = {
         productId,
-        delta: Number(delta),
+        delta: deltaNum,
         reason,
         note,
         performedBy: user!.id,

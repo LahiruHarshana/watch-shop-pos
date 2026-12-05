@@ -12,9 +12,10 @@ type Category = {
   parentId?: string | null;
   sortOrder: number;
   isActive: boolean;
+  defaultMarkupBps?: number;
 };
 
-const empty = { name: "", slug: "", parentId: "", sortOrder: "0" };
+const empty = { name: "", slug: "", parentId: "", sortOrder: "0", defaultMarkupPercent: "" };
 
 export function CategoriesAdmin() {
   const [categories, setCategories] = useState<Category[]>([]);
@@ -62,6 +63,7 @@ export function CategoriesAdmin() {
         slug: form.slug.trim() || undefined,
         parentId: form.parentId || null,
         sortOrder: Number(form.sortOrder) || 0,
+        defaultMarkupPercent: form.defaultMarkupPercent.trim() || null,
       }),
     });
     const json = await res.json();
@@ -77,7 +79,7 @@ export function CategoriesAdmin() {
     load();
   }
 
-  async function save(category: Category, patch: Partial<Category>) {
+  async function save(category: Category, patch: Partial<Category> & { defaultMarkupPercent?: string | null }) {
     const res = await fetch(`/api/categories/${category._id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -148,6 +150,16 @@ export function CategoriesAdmin() {
             <span className="mb-1 block text-xs text-muted-foreground">Sort order</span>
             <input className="h-10 w-full rounded-xl border border-border px-3 text-sm" inputMode="numeric" value={form.sortOrder} onChange={(e) => setForm({ ...form, sortOrder: e.target.value })} />
           </label>
+          <label className="text-sm sm:col-span-2">
+            <span className="mb-1 block text-xs text-muted-foreground">Default markup on cost (%)</span>
+            <input
+              className="h-10 w-full rounded-xl border border-border px-3 text-sm"
+              inputMode="decimal"
+              placeholder="Optional — e.g. 30"
+              value={form.defaultMarkupPercent}
+              onChange={(e) => setForm({ ...form, defaultMarkupPercent: e.target.value })}
+            />
+          </label>
           {formError ? <p className="text-sm text-destructive sm:col-span-2">{formError}</p> : null}
           <Button type="submit" className="h-10 rounded-xl sm:col-span-2">Add category</Button>
         </form>
@@ -161,6 +173,25 @@ export function CategoriesAdmin() {
                 className="h-10 w-full rounded-xl border border-border px-3 text-sm"
                 defaultValue={selected.name}
                 onBlur={(e) => e.target.value !== selected.name && save(selected, { name: e.target.value })}
+              />
+            </label>
+            <label className="block text-sm">
+              <span className="mb-1 block text-xs text-muted-foreground">Default markup on cost (%)</span>
+              <input
+                key={`${selected._id}-markup`}
+                className="h-10 w-full rounded-xl border border-border px-3 text-sm"
+                inputMode="decimal"
+                placeholder="Optional"
+                defaultValue={
+                  selected.defaultMarkupBps != null ? String(selected.defaultMarkupBps / 100) : ""
+                }
+                onBlur={(e) => {
+                  const raw = e.target.value.trim();
+                  const prior =
+                    selected.defaultMarkupBps != null ? String(selected.defaultMarkupBps / 100) : "";
+                  if (raw === prior) return;
+                  save(selected, { defaultMarkupPercent: raw || null });
+                }}
               />
             </label>
             <label className="block text-sm">

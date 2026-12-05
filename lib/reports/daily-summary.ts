@@ -1,4 +1,5 @@
 import { loadExpenseWindow } from "@/lib/expenses/load";
+import { sumSalesCogs } from "@/lib/sales/cogs";
 import { businessDayRange } from "@/lib/time/business-day";
 import { RepairTicket } from "@/models/RepairTicket";
 import { Sale } from "@/models/Sale";
@@ -20,6 +21,10 @@ export type DailyReport = {
   expenseCents: number;
   expenseCount: number;
   expenseCategories: { name: string; amountCents: number; count: number }[];
+  cogsCents: number;
+  grossProfitCents: number;
+  retailMissingCostCents: number;
+  linesMissingCost: number;
   netCents: number;
 };
 
@@ -58,6 +63,10 @@ export async function buildDailyReport(date: string): Promise<DailyReport> {
     ? shifts.reduce((sum, shift) => sum + (shift.varianceCents ?? 0), 0)
     : null;
 
+  const cogs = sumSalesCogs(sales);
+  const grossProfitCents = retailCents - cogs.cogsCents;
+  const netCents = grossProfitCents + repairCents - expenses.today.totalCents;
+
   return {
     date,
     timezone: "Asia/Colombo",
@@ -78,6 +87,10 @@ export async function buildDailyReport(date: string): Promise<DailyReport> {
       amountCents: category.amountCents,
       count: category.count,
     })),
-    netCents: retailCents + repairCents - expenses.today.totalCents,
+    cogsCents: cogs.cogsCents,
+    grossProfitCents,
+    retailMissingCostCents: cogs.retailMissingCostCents,
+    linesMissingCost: cogs.linesMissingCost,
+    netCents,
   };
 }

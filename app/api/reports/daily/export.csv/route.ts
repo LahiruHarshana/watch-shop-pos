@@ -37,9 +37,13 @@ export async function GET(request: Request) {
     ["Voided sales", report.voidCount],
     ["Voided amount", formatLkr(report.voidCents)],
     ["Drawer variance", report.drawerVarianceCents == null ? "" : formatLkr(report.drawerVarianceCents)],
+    ["Cost of goods sold", formatLkr(report.cogsCents)],
+    ["Gross profit (retail)", formatLkr(report.grossProfitCents)],
+    ["Retail without unit cost", formatLkr(report.retailMissingCostCents)],
+    ["Sale lines missing cost", report.linesMissingCost],
     ["Expenses", formatLkr(report.expenseCents)],
     ["Expense entries", report.expenseCount],
-    ["Net after expenses", formatLkr(report.netCents)],
+    ["Net profit", formatLkr(report.netCents)],
     ...report.expenseCategories.map((category) => [`Expense: ${category.name}`, formatLkr(category.amountCents)]),
   ];
   const body = rows.map((row) => row.map(csvEscape).join(",")).join("\n");
