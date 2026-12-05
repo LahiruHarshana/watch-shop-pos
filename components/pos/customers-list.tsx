@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { ChevronRight } from "lucide-react";
 import { formatLkr } from "@/lib/money/format";
 import { Input } from "@/components/ui/input";
 import { DataPagination } from "@/components/ui/data-pagination";
@@ -17,6 +19,7 @@ type CustomerRow = {
 };
 
 export function CustomersList() {
+  const router = useRouter();
   const [q, setQ] = useState("");
   const [owingOnly, setOwingOnly] = useState(false);
   const [page, setPage] = useState(1);
@@ -89,25 +92,45 @@ export function CustomersList() {
               <th className="px-4 py-3">Customer</th>
               <th className="px-4 py-3">Phone</th>
               <th className="px-4 py-3 text-right">Amount due</th>
+              <th className="px-4 py-3 text-right">
+                <span className="sr-only">View</span>
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border/60">
             {rows.map((row) => (
-              <tr key={row._id} className="hover:bg-muted/20">
+              <tr
+                key={row._id}
+                className="cursor-pointer hover:bg-muted/20"
+                onClick={() => router.push(`/customers/${row._id}`)}
+              >
                 <td className="px-4 py-3">
-                  <Link href={`/customers/${row._id}`} className="font-medium hover:text-primary">
-                    {row.name}
-                  </Link>
+                  <span className="font-medium text-foreground">{row.name}</span>
                   <p className="font-mono text-[10px] text-muted-foreground">{row.customerNumber}</p>
                 </td>
                 <td className="px-4 py-3 text-muted-foreground">{row.phone ?? "—"}</td>
                 <td className="px-4 py-3 text-right font-semibold tabular-nums">
                   {formatLkr(row.outstandingCents)}
                 </td>
+                <td className="px-4 py-3 text-right">
+                  <Link
+                    href={`/customers/${row._id}`}
+                    className="inline-flex items-center gap-0.5 text-sm font-medium text-primary"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    View
+                    <ChevronRight className="size-4" aria-hidden />
+                  </Link>
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
+        {rows.length > 0 ? (
+          <p className="border-t border-border/60 px-4 py-2 text-xs text-muted-foreground">
+            Click a row to open the full record — purchases, payments, credit history, and repairs.
+          </p>
+        ) : null}
         {rows.length === 0 ? <p className="p-8 text-center text-muted-foreground">No customers found.</p> : null}
         {pagination && pagination.total > pagination.limit ? (
           <div className="border-t border-border/60 p-3">

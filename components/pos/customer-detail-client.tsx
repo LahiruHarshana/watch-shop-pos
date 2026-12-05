@@ -7,7 +7,6 @@ import { ArrowLeft } from "lucide-react";
 import { formatLkr, parseLkrInput } from "@/lib/money/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
 type Customer = {
@@ -29,10 +28,13 @@ type SaleRow = {
   invoiceNumber: string;
   createdAt: string;
   status?: string;
+  subtotalCents?: number;
+  discountTotalCents?: number;
   totalCents: number;
   paidCents?: number;
   creditCents?: number;
   paymentStatus?: string;
+  voidReason?: string;
   payments?: SalePayment[];
   lineItems?: SaleLine[];
 };
@@ -48,10 +50,42 @@ type LedgerRow = {
   note?: string;
 };
 
+type RepairRow = {
+  _id: string;
+  ticketId: string;
+  watchBrand: string;
+  watchModel: string;
+  issueDescription: string;
+  status: string;
+  estimatedCostCents: number;
+  payment?: { method?: string; amountCents?: number; paidAt?: string };
+  createdAt: string;
+};
+
+type DetailPayload = {
+  customer: Customer;
+  sales: SaleRow[];
+  ledger: LedgerRow[];
+  repairs: RepairRow[];
+  summary: {
+    totalPurchasesCents: number;
+    totalPaidOnSalesCents: number;
+    paymentsReceivedCents: number;
+    outstandingCents: number;
+  };
+};
+
 const statusLabel: Record<string, string> = {
   paid: "Paid",
   partial: "Partially paid",
   credit: "On credit",
+};
+
+const repairStatusLabel: Record<string, string> = {
+  pending: "Pending",
+  in_progress: "In progress",
+  ready: "Ready",
+  delivered: "Delivered",
 };
 
 export function CustomerDetailClient({
@@ -59,16 +93,7 @@ export function CustomerDetailClient({
   initial,
 }: {
   customerId: string;
-  initial: {
-    customer: Customer;
-    sales: SaleRow[];
-    ledger: LedgerRow[];
-    summary: {
-      totalPurchasesCents: number;
-      paymentsReceivedCents: number;
-      outstandingCents: number;
-    };
-  };
+  initial: DetailPayload;
 }) {
   const router = useRouter();
   const [data, setData] = useState(initial);
@@ -76,7 +101,6 @@ export function CustomerDetailClient({
   const [method, setMethod] = useState<"cash" | "card" | "bank_transfer">("cash");
   const [note, setNote] = useState("");
   const [paying, setPaying] = useState(false);
-  const [tab, setTab] = useState<"purchases" | "payments" | "credit">("purchases");
 
   async function reload() {
     const res = await fetch(`/api/customers/${customerId}`);
@@ -115,110 +139,136 @@ export function CustomerDetailClient({
     router.refresh();
   }
 
-  const { customer, sales, ledger, summary } = data;
+  const { customer, sales, ledger, repairs, summary } = data;
   const completed = sales.filter((sale) => sale.status !== "voided");
-  const paidAtTill = completed.reduce(
-    (sum, sale) => sum + (sale.paidCents ?? sale.totalCents - (sale.creditCents ?? 0)),
-    0,
-  );
 
-  const activity = useMemo(() => {
-    const rows = [
-      ...sales.map((sale) => ({
-        id: sale._id,
+  const paymentEvents = useMemo(() => {
+    const fromSales = completed.flatMap((sale) =>
+      (sale.payments ?? []).map((payment, index) => ({
+        id: `sale-${sale._id}-${index}`,
         at: sale.createdAt,
-        title: sale.status === "voided" ? `Voided ${sale.invoiceNumber}` : `Sale ${sale.invoiceNumber}`,
-        detail: `${statusLabel[sale.paymentStatus ?? "paid"] ?? "Paid"} · ${formatLkr(sale.totalCents)}`,
+        title: `${payment.method.replace("_", " ")} at checkout`,
+        subtitle: sale.invoiceNumber,
+        amountCents: payment.amountCents,
       })),
-      ...ledger
-        .filter((row) => row.type === "payment")
-        .map((row) => ({
-          id: row._id,
-          at: row.createdAt,
-          title: row.description,
-          detail: `${row.paymentMethod ?? "payment"} · ${formatLkr(row.amountCents)}`,
-        })),
-    ];
-    return rows.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
-  }, [ledger, sales]);
+    );
+    const fromLedger = ledger
+      .filter((row) => row.type === "payment")
+      .map((row) => ({
+        id: row._id,
+        at: row.createdAt,
+        title: row.description,
+        subtitle: [row.paymentMethod?.replace("_", " "), row.note].filter(Boolean).join(" · "),
+        amountCents: row.amountCents,
+      }));
+    return [...fromSales, ...fromLedger].sort(
+      (a, b) => new Date(b.at).getTime() - new Date(a.at).getTime(),
+    );
+  }, [completed, ledger]);
 
   return (
-    <div className="space-y-6">
-      <Link href="/customers" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-primary">
+    <div className="space-y-8 pb-10">
+      <Link
+        href="/customers"
+        className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-primary"
+      >
         <ArrowLeft className="size-4" aria-hidden />
         Customers
       </Link>
 
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <p className="font-mono text-xs text-muted-foreground">{customer.customerNumber}</p>
-          <h1 className="text-3xl font-bold">{customer.name}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {customer.phone ?? "No phone"}
-            {customer.email ? ` · ${customer.email}` : ""}
-          </p>
-          {customer.address ? <p className="text-sm">{customer.address}</p> : null}
-          {customer.notes ? <p className="mt-2 max-w-xl text-sm text-muted-foreground">{customer.notes}</p> : null}
-          {customer.createdAt ? (
-            <p className="mt-2 text-xs text-muted-foreground">
-              Customer since {new Date(customer.createdAt).toLocaleDateString()}
-            </p>
-          ) : null}
+      <section className="pos-surface space-y-4 p-5" aria-labelledby="customer-profile-heading">
+        <h2 id="customer-profile-heading" className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          Profile
+        </h2>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <p className="font-mono text-xs text-muted-foreground">{customer.customerNumber}</p>
+            <h1 className="text-3xl font-bold">{customer.name}</h1>
+            <dl className="mt-3 grid gap-1 text-sm sm:grid-cols-2 sm:gap-x-8">
+              <div>
+                <dt className="text-muted-foreground">Phone</dt>
+                <dd>{customer.phone ?? "—"}</dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">Email</dt>
+                <dd>{customer.email ?? "—"}</dd>
+              </div>
+              <div className="sm:col-span-2">
+                <dt className="text-muted-foreground">Address</dt>
+                <dd>{customer.address ?? "—"}</dd>
+              </div>
+              {customer.notes ? (
+                <div className="sm:col-span-2">
+                  <dt className="text-muted-foreground">Notes</dt>
+                  <dd>{customer.notes}</dd>
+                </div>
+              ) : null}
+              {customer.createdAt ? (
+                <div>
+                  <dt className="text-muted-foreground">Customer since</dt>
+                  <dd>{new Date(customer.createdAt).toLocaleDateString()}</dd>
+                </div>
+              ) : null}
+            </dl>
+          </div>
+          <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-right">
+            <p className="text-xs text-amber-900">Outstanding credit</p>
+            <p className="text-2xl font-bold text-amber-950">{formatLkr(summary.outstandingCents)}</p>
+          </div>
         </div>
-        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-right">
-          <p className="text-xs text-amber-900">Outstanding credit</p>
-          <p className="text-2xl font-bold text-amber-950">{formatLkr(summary.outstandingCents)}</p>
-        </div>
-      </header>
+      </section>
 
-      <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label="Purchases" value={String(completed.length)} />
-        <Stat label="Total purchased" value={formatLkr(summary.totalPurchasesCents)} />
-        <Stat label="Paid at checkout" value={formatLkr(paidAtTill)} />
-        <Stat label="Credit payments" value={formatLkr(summary.paymentsReceivedCents)} />
-      </dl>
+      <section aria-labelledby="customer-summary-heading">
+        <h2 id="customer-summary-heading" className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          Summary
+        </h2>
+        <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <Stat label="Purchases" value={String(completed.length)} />
+          <Stat label="Total purchased" value={formatLkr(summary.totalPurchasesCents)} />
+          <Stat label="Paid at checkout" value={formatLkr(summary.totalPaidOnSalesCents)} />
+          <Stat label="Credit payments" value={formatLkr(summary.paymentsReceivedCents)} />
+          <Stat label="Repairs" value={String(repairs.length)} />
+        </dl>
+      </section>
 
       {summary.outstandingCents > 0 ? (
         <form onSubmit={receivePayment} className="pos-surface grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4">
           <h2 className="font-semibold sm:col-span-2 lg:col-span-4">Receive credit payment</h2>
-          <Input className="min-h-11 rounded-xl" inputMode="decimal" placeholder="Amount (LKR)" value={amount} onChange={(e) => setAmount(e.target.value)} required />
-          <select className="min-h-11 rounded-xl border border-border px-3 text-sm" value={method} onChange={(e) => setMethod(e.target.value as typeof method)}>
+          <Input
+            className="min-h-11 rounded-xl"
+            inputMode="decimal"
+            placeholder="Amount (LKR)"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            required
+          />
+          <select
+            className="min-h-11 rounded-xl border border-border px-3 text-sm"
+            value={method}
+            onChange={(e) => setMethod(e.target.value as typeof method)}
+          >
             <option value="cash">Cash</option>
             <option value="card">Card</option>
             <option value="bank_transfer">Bank transfer</option>
           </select>
-          <Input className="min-h-11 rounded-xl" placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
+          <Input
+            className="min-h-11 rounded-xl"
+            placeholder="Note (optional)"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+          />
           <Button type="submit" className="min-h-11 rounded-xl" disabled={paying}>
             {paying ? "Saving…" : "Record payment"}
           </Button>
         </form>
       ) : null}
 
-      <div className="flex gap-2">
-        {(
-          [
-            ["purchases", "Purchases"],
-            ["payments", "Payments"],
-            ["credit", "Credit history"],
-          ] as const
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setTab(id)}
-            className={cn(
-              "rounded-full px-4 py-2 text-sm font-medium",
-              tab === id ? "bg-primary text-primary-foreground" : "bg-white text-muted-foreground",
-            )}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
-      {tab === "purchases" ? (
-        <section className="space-y-3">
-          {sales.length === 0 ? <Empty text="No sales for this customer yet." /> : null}
+      <section aria-labelledby="customer-purchases-heading">
+        <h2 id="customer-purchases-heading" className="mb-3 text-lg font-semibold">
+          Purchases
+        </h2>
+        {sales.length === 0 ? <Empty text="No sales for this customer yet." /> : null}
+        <div className="space-y-3">
           {sales.map((sale) => (
             <article key={sale._id} className="rounded-2xl border border-border/80 bg-card p-4 shadow-sm">
               <div className="flex flex-wrap items-start justify-between gap-2">
@@ -235,11 +285,23 @@ export function CustomerDetailClient({
                   </p>
                 </div>
               </div>
+              {(sale.discountTotalCents ?? 0) > 0 ? (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Subtotal {formatLkr(sale.subtotalCents ?? sale.totalCents)} · Discount −
+                  {formatLkr(sale.discountTotalCents ?? 0)}
+                </p>
+              ) : null}
+              {sale.status === "voided" && sale.voidReason ? (
+                <p className="mt-2 text-xs text-destructive">Void reason: {sale.voidReason}</p>
+              ) : null}
               <ul className="mt-3 space-y-1 text-sm">
                 {(sale.lineItems ?? []).map((line) => (
                   <li key={`${sale._id}-${line.sku}`} className="flex justify-between gap-3">
                     <span>
-                      {line.name} <span className="text-muted-foreground">× {line.quantity}</span>
+                      {line.name}{" "}
+                      <span className="font-mono text-xs text-muted-foreground">
+                        {line.sku} × {line.quantity}
+                      </span>
                     </span>
                     <span className="tabular-nums">{formatLkr(line.lineTotalCents)}</span>
                   </li>
@@ -253,55 +315,44 @@ export function CustomerDetailClient({
               </p>
             </article>
           ))}
-        </section>
-      ) : null}
+        </div>
+      </section>
 
-      {tab === "payments" ? (
-        <section className="space-y-3">
-          {ledger.filter((row) => row.type === "payment").length === 0 &&
-          completed.every((sale) => (sale.paidCents ?? sale.totalCents) === 0) ? (
-            <Empty text="No payments recorded yet." />
-          ) : null}
-          {completed.flatMap((sale) =>
-            (sale.payments ?? []).map((payment, index) => (
-              <article key={`${sale._id}-${index}`} className="rounded-xl border border-border/70 bg-white px-4 py-3 text-sm">
-                <div className="flex justify-between gap-3">
-                  <div>
-                    <p className="font-medium capitalize">{payment.method.replace("_", " ")} at checkout</p>
-                    <p className="text-xs text-muted-foreground">
-                      {sale.invoiceNumber} · {new Date(sale.createdAt).toLocaleString()}
-                    </p>
-                  </div>
-                  <p className="font-semibold tabular-nums">{formatLkr(payment.amountCents)}</p>
-                </div>
-              </article>
-            )),
-          )}
-          {ledger
-            .filter((row) => row.type === "payment")
-            .map((row) => (
-              <article key={row._id} className="rounded-xl border border-border/70 bg-white px-4 py-3 text-sm">
-                <div className="flex justify-between gap-3">
-                  <div>
-                    <p className="font-medium">{row.description}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {new Date(row.createdAt).toLocaleString()}
-                      {row.paymentMethod ? ` · ${row.paymentMethod.replace("_", " ")}` : ""}
-                      {row.note ? ` · ${row.note}` : ""}
-                    </p>
-                  </div>
-                  <p className="font-semibold tabular-nums">{formatLkr(row.amountCents)}</p>
-                </div>
-              </article>
-            ))}
-        </section>
-      ) : null}
+      <section aria-labelledby="customer-payments-heading">
+        <h2 id="customer-payments-heading" className="mb-3 text-lg font-semibold">
+          Payments
+        </h2>
+        {paymentEvents.length === 0 ? <Empty text="No payments recorded yet." /> : null}
+        <div className="space-y-2">
+          {paymentEvents.map((event) => (
+            <article
+              key={event.id}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-white px-4 py-3 text-sm"
+            >
+              <div>
+                <p className="font-medium capitalize">{event.title}</p>
+                <p className="text-xs text-muted-foreground">
+                  {new Date(event.at).toLocaleString()}
+                  {event.subtitle ? ` · ${event.subtitle}` : ""}
+                </p>
+              </div>
+              <p className="font-semibold tabular-nums">{formatLkr(event.amountCents)}</p>
+            </article>
+          ))}
+        </div>
+      </section>
 
-      {tab === "credit" ? (
-        <section className="space-y-2">
-          {ledger.length === 0 ? <Empty text="No credit activity." /> : null}
+      <section aria-labelledby="customer-credit-heading">
+        <h2 id="customer-credit-heading" className="mb-3 text-lg font-semibold">
+          Credit history
+        </h2>
+        {ledger.length === 0 ? <Empty text="No credit activity." /> : null}
+        <div className="space-y-2">
           {ledger.map((row) => (
-            <article key={row._id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-white px-4 py-3 text-sm">
+            <article
+              key={row._id}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-white px-4 py-3 text-sm"
+            >
               <div>
                 <p className="font-medium">{row.description}</p>
                 <p className="text-xs capitalize text-muted-foreground">
@@ -313,26 +364,60 @@ export function CustomerDetailClient({
                   {row.type === "charge" ? "+" : "−"}
                   {formatLkr(row.amountCents)}
                 </p>
-                <p className="text-muted-foreground">Due after {formatLkr(row.balanceAfterCents)}</p>
+                <p className="text-muted-foreground">Balance after {formatLkr(row.balanceAfterCents)}</p>
               </div>
             </article>
           ))}
-          <div className="pt-4">
-            <h2 className="mb-2 text-sm font-semibold">Recent activity</h2>
-            <ul className="space-y-2 text-sm">
-              {activity.map((row) => (
-                <li key={row.id} className="flex justify-between gap-3 rounded-xl bg-muted/30 px-3 py-2">
-                  <span>
-                    {row.title}
-                    <span className="block text-xs text-muted-foreground">{new Date(row.at).toLocaleString()}</span>
-                  </span>
-                  <span className="text-xs text-muted-foreground">{row.detail}</span>
-                </li>
-              ))}
-            </ul>
+        </div>
+      </section>
+
+      <section aria-labelledby="customer-repairs-heading">
+        <h2 id="customer-repairs-heading" className="mb-3 text-lg font-semibold">
+          Repairs
+        </h2>
+        {!customer.phone ? (
+          <Empty text="Add a phone number on this customer to match repair tickets." />
+        ) : repairs.length === 0 ? (
+          <Empty text="No repair tickets for this phone number." />
+        ) : (
+          <div className="space-y-3">
+            {repairs.map((ticket) => (
+              <article key={ticket._id} className="rounded-2xl border border-border/80 bg-card p-4 shadow-sm">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <Link href={`/repairs/${ticket._id}`} className="font-mono text-sm font-semibold hover:text-primary">
+                      {ticket.ticketId}
+                    </Link>
+                    <p className="text-sm font-medium">
+                      {ticket.watchBrand} {ticket.watchModel}
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground line-clamp-2">{ticket.issueDescription}</p>
+                  </div>
+                  <div className="text-right text-sm">
+                    <p className="font-semibold tabular-nums">{formatLkr(ticket.estimatedCostCents)}</p>
+                    <p className="text-xs capitalize text-muted-foreground">
+                      {repairStatusLabel[ticket.status] ?? ticket.status}
+                    </p>
+                  </div>
+                </div>
+                {ticket.payment?.amountCents ? (
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    Collected {formatLkr(ticket.payment.amountCents)} ({ticket.payment.method?.replace("_", " ")})
+                    {ticket.payment.paidAt
+                      ? ` · ${new Date(ticket.payment.paidAt).toLocaleString()}`
+                      : ""}
+                  </p>
+                ) : (
+                  <p className="mt-2 text-xs text-muted-foreground">No payment recorded yet.</p>
+                )}
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Opened {new Date(ticket.createdAt).toLocaleString()}
+                </p>
+              </article>
+            ))}
           </div>
-        </section>
-      ) : null}
+        )}
+      </section>
     </div>
   );
 }
@@ -347,5 +432,9 @@ function Stat({ label, value }: { label: string; value: string }) {
 }
 
 function Empty({ text }: { text: string }) {
-  return <p className="rounded-2xl border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">{text}</p>;
+  return (
+    <p className="rounded-2xl border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+      {text}
+    </p>
+  );
 }
